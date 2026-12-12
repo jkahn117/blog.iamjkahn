@@ -1,24 +1,16 @@
 import type { MiddlewareHandler } from "astro";
 import {
   matchInternalMediaKey,
-  parseTransformParams,
+  mediaCacheTag,
 } from "emdash/media/image-endpoint";
 
-const CMS_IMAGE_MAX_AGE = 86400;
+const CMS_IMAGE_MAX_AGE = 86_400;
 
 // Run outside EmDash so early setup/auth/runtime responses are checked too.
 export const onRequest: MiddlewareHandler = async (context, next) => {
   const { cache, request, url } = context;
   const isPreviewOrEdit =
     url.searchParams.has("_preview") || url.searchParams.has("_edit");
-  // Only opt valid CMS transformations in, not arbitrary /_image requests.
-  const isCmsImage =
-    url.pathname === "/_image" &&
-    matchInternalMediaKey(url.searchParams.get("href")) !== null &&
-    parseTransformParams(url.searchParams).ok;
-  if (isCmsImage && cache?.enabled) {
-    cache.set({ maxAge: CMS_IMAGE_MAX_AGE });
-  }
   // Capture the route rule before query/layout hints can enable caching.
   const hasPublicRule = cache?.options.maxAge !== undefined;
   let response: Response;
@@ -28,12 +20,22 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
     cache?.set(false);
     throw error;
   }
-  if (!cache?.enabled) return response;
+  if (!cache?.enabled) {
+    return response;
+  }
 
+  // Only admit variants that EmDash tagged for invalidation on replacement.
+  const key =
+    url.pathname === "/_image"
+      ? matchInternalMediaKey(url.searchParams.get("href"))
+      : null;
+  const isCmsImage =
+    key !== null && cache.options.tags?.includes(mediaCacheTag(key));
+  const { maxAge } = cache.options;
   if (
-    !hasPublicRule ||
-    cache.options.maxAge === undefined ||
-    (response.status !== 200 && !(isCmsImage && response.status === 304)) ||
+    (!hasPublicRule && !isCmsImage) ||
+    maxAge === undefined ||
+    response.status !== 200 ||
     (isCmsImage &&
       !/^image\/(?:webp|avif|jpeg|png)$/.test(
         response.headers.get("Content-Type") ?? "",
@@ -55,11 +57,8 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
       response.headers.set("Cache-Control", "private, no-store");
     }
   } else if (isCmsImage) {
-    // CMS replacements at the same URL may remain stale for up to one day.
-    response.headers.set(
-      "Cache-Control",
-      `public, max-age=${CMS_IMAGE_MAX_AGE}`,
-    );
+    // Limit staleness if a purge fails. Keep EmDash's browser revalidation.
+    cache.set({ maxAge: Math.min(maxAge, CMS_IMAGE_MAX_AGE) });
   } else {
     // Browsers cannot receive EmDash's tag purges. Revalidate every visit.
     response.headers.set("Cache-Control", "no-cache");

@@ -27,10 +27,14 @@ import { getSocialLinks } from "@/lib/site-settings";
 import type { PageLayoutBlock } from "../../emdash-env";
 
 const { posts, cacheHint } = await getPublicPosts({ limit: 5 });
-if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
+if (Astro.cache?.enabled) {
+  Astro.cache.set(cacheHint);
+}
 const { data: settings, cacheHint: settingsCacheHint } =
   await getSiteSettingsWithCacheHint();
-if (Astro.cache?.enabled) Astro.cache.set(settingsCacheHint);
+if (Astro.cache?.enabled) {
+  Astro.cache.set(settingsCacheHint);
+}
 const social = getSocialLinks(settings.social);
 
 const homeResult = await getEmDashEntry("pages", "home");
@@ -122,12 +126,21 @@ const blockComponents = defineBlockComponents<PageLayoutBlock>({
             <CardCta>Read post</CardCta>
           </Card>
         ))}
+        <a
+          href="/posts"
+          class="self-start text-sm font-medium text-teal-700 hover:underline dark:text-teal-400"
+        >
+          All posts &rarr;
+        </a>
       </div>
 
       <!-- Resume -->
       <div class="space-y-10 lg:pl-16 xl:pl-24">
         <Widget>
-          <WidgetTitle icon={BriefcaseIcon}>Work</WidgetTitle>
+          <WidgetTitle>
+            <BriefcaseIcon slot="icon" className="mr-2 h-6 w-6" />
+            Work
+          </WidgetTitle>
           <ol class="space-y-4">
             {(home?.data.work_history ?? []).map((role) => (
               <li class="flex gap-4">
@@ -154,7 +167,10 @@ const blockComponents = defineBlockComponents<PageLayoutBlock>({
         </Widget>
 
         <Widget>
-          <WidgetTitle icon={BlueskyIcon}>Latest Post</WidgetTitle>
+          <WidgetTitle>
+            <BlueskyIcon slot="icon" class="mr-2 h-6 w-6" />
+            Latest Post
+          </WidgetTitle>
           <Bluesky actor={import.meta.env.PUBLIC_BLUESKY_HANDLE} server:defer />
         </Widget>
       </div>
