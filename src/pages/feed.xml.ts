@@ -7,6 +7,10 @@ import { getPublicPosts } from "@/lib/posts";
 export const prerender = false;
 
 export async function GET(context: APIContext) {
+  const { site } = context;
+  if (!site) {
+    throw new Error("RSS requires a configured site URL.");
+  }
   const [
     { posts, cacheHint },
     { data: settings, cacheHint: settingsCacheHint },
@@ -20,14 +24,14 @@ export async function GET(context: APIContext) {
   }
 
   return rss({
-    title: settings.title,
+    title: settings.title || "Josh Kahn",
     description: settings.tagline ?? "",
-    site: context.site!,
+    site,
     items: posts.map((post) => ({
       title: post.title,
       pubDate: post.date,
       description: post.excerpt,
-      link: new URL(post.href, context.site).href,
+      link: new URL(post.href, site).href,
     })),
     customData: "<language>en-us</language>",
   });

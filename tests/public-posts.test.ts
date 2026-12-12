@@ -13,6 +13,16 @@ import {
 } from "../src/lib/posts.ts";
 import archive from "./fixtures/archive-posts.json" with { type: "json" };
 
+const term = (slug: string) => ({
+  id: slug,
+  name: "tag",
+  slug,
+  label: slug,
+  children: [],
+  locale: "en",
+  translationGroup: slug,
+});
+
 function postFixture(overrides: Partial<Post> = {}): Post {
   return {
     id: "post-1",
@@ -30,7 +40,7 @@ function postFixture(overrides: Partial<Post> = {}): Post {
   };
 }
 
-test("public post dates use publishedAt, never the rollback legacy field", () => {
+void test("public post dates use publishedAt, never the rollback legacy field", () => {
   assert.equal(
     getPostDate(postFixture()).toISOString(),
     "2020-02-03T00:00:00.000Z",
@@ -49,7 +59,7 @@ test("public post dates use publishedAt, never the rollback legacy field", () =>
   );
 });
 
-test("historical post paths stay fixed when the current slug changes", () => {
+void test("historical post paths stay fixed when the current slug changes", () => {
   assert.equal(getPostPath(postFixture()), "/posts/2020/02/fixture-post");
   assert.equal(
     getPostPath(
@@ -75,7 +85,7 @@ test("historical post paths stay fixed when the current slug changes", () => {
   }
 });
 
-test("new post paths use publication dates and creation dates for draft previews", () => {
+void test("new post paths use publication dates and creation dates for draft previews", () => {
   const native = postFixture({
     legacy_route: undefined,
   });
@@ -98,7 +108,7 @@ test("new post paths use publication dates and creation dates for draft previews
   assert.equal(toPublicPost(native)?.path, "/posts/2020/02/fixture-post");
 });
 
-test("public conversion excludes drafts and keeps external posts pathless", () => {
+void test("public conversion excludes drafts and keeps external posts pathless", () => {
   assert.equal(toPublicPost(postFixture({ status: "draft" })), null);
   const external = toPublicPost(
     postFixture({ redirect_link: "https://example.com/story" }),
@@ -119,16 +129,7 @@ test("public conversion excludes drafts and keeps external posts pathless", () =
   );
 });
 
-test("public filter metadata includes categories and only era tags", () => {
-  const term = (slug: string) => ({
-    id: slug,
-    name: "tag",
-    slug,
-    label: slug,
-    children: [],
-    locale: "en",
-    translationGroup: slug,
-  });
+void test("public filter metadata includes categories and only era tags", () => {
   const post = toPublicPost(
     postFixture({
       terms: {
@@ -148,7 +149,7 @@ const publicArchive = archive
   .filter((entry) => entry.status === "published")
   .toSorted((left, right) => Date.parse(right.date) - Date.parse(left.date));
 
-let queryPosts: Post[] = [];
+let queryPosts: Array<Post> = [];
 let queryError: Error | undefined;
 const calls: Array<{
   status: string;
@@ -191,7 +192,7 @@ const hooks = registerHooks({
 });
 after(() => hooks.deregister());
 
-function resetQueries(posts: Post[]) {
+function resetQueries(posts: Array<Post>) {
   queryPosts = posts;
   queryError = undefined;
   calls.length = 0;
@@ -207,7 +208,7 @@ const importedPosts = publicArchive.map((entry) =>
   }),
 );
 
-test("bounded native queries return exactly five or ten without walking the archive", async () => {
+void test("bounded native queries return exactly five or ten without walking the archive", async () => {
   for (const limit of [5, 10]) {
     resetQueries(importedPosts);
     const { posts } = await getPublicPosts({ limit });
@@ -227,7 +228,7 @@ test("bounded native queries return exactly five or ten without walking the arch
   }
 });
 
-test("bounded queries fetch only the remaining count after ineligible paths", async () => {
+void test("bounded queries fetch only the remaining count after ineligible paths", async () => {
   const valid = (slug: string) =>
     postFixture({ slug, legacy_route: undefined });
   resetQueries([
@@ -277,7 +278,7 @@ test("bounded queries fetch only the remaining count after ineligible paths", as
   );
 });
 
-test("unlimited queries retain the full archive, local sitemap routes, and native tie order", async () => {
+void test("unlimited queries retain the full archive, local sitemap routes, and native tie order", async () => {
   resetQueries(importedPosts);
   const { posts } = await getPublicPosts();
   assert.equal(posts.length, 112);
@@ -308,13 +309,13 @@ test("unlimited queries retain the full archive, local sitemap routes, and nativ
   );
 });
 
-test("total limits validate before querying and larger limits use native batches", async () => {
+void test("total limits validate before querying and larger limits use native batches", async () => {
   resetQueries(importedPosts);
   for (const limit of [
     0,
     -1,
     1.5,
-    NaN,
+    Number.NaN,
     Infinity,
     Number.MAX_SAFE_INTEGER + 1,
   ]) {
@@ -336,12 +337,24 @@ test("total limits validate before querying and larger limits use native batches
   await assert.rejects(getPublicPosts({ limit: 5 }), /query failed/);
 });
 
+const titleHrefPairs = (html: string) =>
+  [...html.matchAll(/<article\b[\s\S]*?<\/article>/g)].map((match) => {
+    const article = match[0];
+    const href = article.match(/<a\b[^>]*href="([^"]+)"/)?.[1];
+    const title = article
+      .match(/<a\b[^>]*href="[^"]+"[^>]*>([\s\S]*?)<\/a>/)?.[1]
+      ?.replaceAll(/<[^>]*>/g, "")
+      .trim();
+    const date = article.match(/datetime="([^"]+)"/)?.[1];
+    return { href, title, date };
+  });
+
 // Read-only checks against an unchanged local archive import:
 // EMDASH_PUBLIC_TEST_URL=http://localhost:4321 pnpm test
 // The snapshot keeps archive contracts independent of retired import tooling.
 const target = process.env.EMDASH_PUBLIC_TEST_URL;
 
-test(
+void test(
   "public post listings, feeds, sitemap, and anonymous fallbacks match the archive fixture",
   { skip: !target },
   async (t) => {
@@ -384,18 +397,6 @@ test(
         ? url.pathname
         : url.href;
     };
-    const titleHrefPairs = (html: string) =>
-      [...html.matchAll(/<article\b[\s\S]*?<\/article>/g)].map((match) => {
-        const article = match[0];
-        const href = article.match(/<a\b[^>]*href="([^"]+)"/)?.[1];
-        const title = article
-          .match(/<a\b[^>]*href="[^"]+"[^>]*>([\s\S]*?)<\/a>/)?.[1]
-          ?.replace(/<[^>]*>/g, "")
-          .trim();
-        const date = article.match(/datetime="([^"]+)"/)?.[1];
-        return { href, title, date };
-      });
-
     await t.test(
       "/posts lists every published source entry, never the draft",
       async () => {
@@ -435,11 +436,14 @@ test(
         const feed = await get("/feed.xml");
         assert.equal(feed.response.status, 200);
         const parsedFeed = new XMLParser().parse(feed.body);
-        const items = parsedFeed.rss.channel.item as Array<{
-          title: string;
-          link: string;
-          pubDate: string;
-        }>;
+        const rows: unknown = parsedFeed.rss.channel.item;
+        assert.ok(Array.isArray(rows));
+        const items = rows.map((row: unknown) => {
+          assert.ok(row && typeof row === "object");
+          assert.ok("link" in row && typeof row.link === "string");
+          assert.ok("pubDate" in row && typeof row.pubDate === "string");
+          return { link: row.link, pubDate: row.pubDate };
+        });
         assert.equal(items.length, 10);
         assert.deepEqual(
           items.map((item) => normalizeHref(item.link)),
@@ -462,7 +466,13 @@ test(
         const sitemap = await get("/sitemap-posts.xml");
         assert.equal(sitemap.response.status, 200);
         const parsed = new XMLParser().parse(sitemap.body);
-        const urls = parsed.urlset.url as Array<{ loc: string }>;
+        const rows: unknown = parsed.urlset.url;
+        assert.ok(Array.isArray(rows));
+        const urls = rows.map((row: unknown) => {
+          assert.ok(row && typeof row === "object" && "loc" in row);
+          assert.ok(typeof row.loc === "string");
+          return { loc: row.loc };
+        });
         assert.equal(urls.length, 97);
         assert.deepEqual(
           urls.map((entry) => new URL(entry.loc).pathname).sort(),
@@ -488,7 +498,7 @@ test(
     await t.test(
       "anonymous entry fallback redirects published posts but hides drafts and external posts",
       async () => {
-        const local = localPosts[0]!;
+        const local = localPosts[0];
         const publishedFallback = await get(`/posts/${local.slug}`);
         assert.equal(publishedFallback.response.status, 302);
         assert.equal(
@@ -522,7 +532,7 @@ test(
           local.path,
         );
 
-        const external = externalPosts[0]!;
+        const external = externalPosts[0];
         const externalFallback = await get(`/posts/${external.slug}`);
         assert.equal(externalFallback.response.status, 404);
         assert.doesNotMatch(externalFallback.body, /token|invalidtoken/i);

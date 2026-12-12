@@ -8,6 +8,6 @@
   "include": [
     "./**/*.ts",
     "../src/lib/posts.ts",
-    "../worker-configuration.d.ts"
+    "../.cloudflare/types/index.d.ts"
   ]
 }

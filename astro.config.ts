@@ -6,8 +6,65 @@ import react from "@astrojs/react";
 import sitemap from "@astrojs/sitemap";
 import { access, d1, r2 } from "@emdash-cms/cloudflare";
 import tailwindcss from "@tailwindcss/vite";
+import type { AstroIntegration } from "astro";
 import { defineConfig } from "astro/config";
 import emdash from "emdash/astro";
+
+function emdashMigrationOverride(allowAuto: boolean) {
+  // EmDash checks both sources before applying its configured migration policy.
+  const mode = allowAuto ? JSON.stringify("auto") : "undefined";
+  return {
+    "process.env.EMDASH_MIGRATIONS_MODE": "undefined",
+    "import.meta.env.EMDASH_MIGRATIONS_MODE": mode,
+  };
+}
+
+function cloudflareWithIsolatedBuild(): AstroIntegration {
+  let adapter: AstroIntegration;
+  const hooks: AstroIntegration["hooks"] = {
+    "astro:config:setup": (options) => {
+      const { command, updateConfig } = options;
+      adapter = cloudflare({
+        persistState: command === "dev" || command === "preview",
+        remoteBindings: false,
+        imageService: {
+          build: "compile",
+          runtime: "cloudflare-binding",
+        },
+      });
+
+      // Only the prerender worker can migrate during build. Its D1 is disposable.
+      updateConfig({
+        vite: {
+          environments: {
+            ssr: {
+              define: emdashMigrationOverride(
+                command === "dev" && process.env.EMDASH_MIGRATE_LOCAL === "1",
+              ),
+            },
+            ...(command === "build" && {
+              prerender: { define: emdashMigrationOverride(true) },
+            }),
+          },
+        },
+      });
+
+      return adapter.hooks["astro:config:setup"]?.(options);
+    },
+    // The later hooks must use the adapter instance configured for this command.
+    "astro:routes:resolved": (options) =>
+      adapter.hooks["astro:routes:resolved"]?.(options),
+    "astro:config:done": (options) =>
+      adapter.hooks["astro:config:done"]?.(options),
+    "astro:build:start": (options) =>
+      adapter.hooks["astro:build:start"]?.(options),
+    "astro:build:setup": (options) =>
+      adapter.hooks["astro:build:setup"]?.(options),
+    "astro:build:done": (options) =>
+      adapter.hooks["astro:build:done"]?.(options),
+  };
+  return { name: "@astrojs/cloudflare", hooks };
+}
 
 function reactDomEdgeAlias() {
   return {
@@ -45,13 +102,7 @@ export default defineConfig({
       tags: ["posts", "pages", "speaking", "emdash:settings"],
     },
   },
-  adapter: cloudflare({
-    configPath: "./wrangler.jsonc",
-    imageService: {
-      build: "compile",
-      runtime: "cloudflare-binding",
-    },
-  }),
+  adapter: cloudflareWithIsolatedBuild(),
   integrations: [
     react(),
     sitemap({
@@ -84,6 +135,7 @@ export default defineConfig({
       middleware: { outer: "./src/route-cache-middleware.ts" },
       siteUrl: process.env.EMDASH_SITE_URL ?? "https://blog.iamjkahn.com",
       database: d1({ binding: "DB" }),
+      migrations: { runtime: "check", dev: "check" },
       storage: r2({ binding: "MEDIA" }),
       auth: access({
         teamDomain: "iamjkahn.cloudflareaccess.com",

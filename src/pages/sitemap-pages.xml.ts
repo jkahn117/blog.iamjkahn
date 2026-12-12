@@ -5,15 +5,19 @@ import { XMLBuilder } from "fast-xml-parser";
 export const prerender = false;
 
 export const GET: APIRoute = async ({ site, cache }) => {
-  const pages: { loc: string; lastmod: string }[] = [];
+  const pages: Array<{ loc: string; lastmod: string }> = [];
   for (const slug of ["about", "speaking"] as const) {
     const result = await getEmDashCollection("pages", {
       status: "published",
       where: { slug },
       limit: 1,
     });
-    if (result.error) throw result.error;
-    if (cache?.enabled) cache.set(result.cacheHint);
+    if (result.error) {
+      throw result.error;
+    }
+    if (cache?.enabled) {
+      cache.set(result.cacheHint);
+    }
     const entry = result.entries.find(
       ({ data }) => data.status === "published" && data.slug === slug,
     );

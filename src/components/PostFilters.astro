@@ -3,7 +3,7 @@ import { getPostFilterOptions } from "@/lib/post-filters";
 import type { toPublicPost } from "@/lib/posts";
 
 interface Props {
-  posts: NonNullable<ReturnType<typeof toPublicPost>>[];
+  posts: Array<NonNullable<ReturnType<typeof toPublicPost>>>;
 }
 const { categories, eras } = getPostFilterOptions(Astro.props.posts);
 ---
@@ -73,18 +73,24 @@ const { categories, eras } = getPostFilterOptions(Astro.props.posts);
     connectedCallback() {
       const category = this.querySelector<HTMLSelectElement>(
         'select[name="category"]',
-      )!;
-      const era = this.querySelector<HTMLSelectElement>('select[name="era"]')!;
-      const clear = this.querySelector<HTMLButtonElement>("[data-clear]")!;
-      const empty = this.querySelector<HTMLElement>("[data-empty]")!;
-      const status = this.querySelector<HTMLElement>("[data-status]")!;
+      );
+      const era = this.querySelector<HTMLSelectElement>('select[name="era"]');
+      const clear = this.querySelector<HTMLButtonElement>("[data-clear]");
+      const empty = this.querySelector<HTMLElement>("[data-empty]");
+      const status = this.querySelector<HTMLElement>("[data-status]");
+      const controls = this.querySelector<HTMLElement>("[data-controls]");
+      if (!category || !era || !clear || !empty || !status || !controls) {
+        return;
+      }
       const posts = [
-        ...this.querySelectorAll<HTMLElement>("[data-post-terms]"),
+        ...this.querySelectorAll<
+          HTMLElement & { dataset: { postTerms: string } }
+        >("[data-post-terms]"),
       ].map((element) => ({
         element,
-        terms: JSON.parse(element.dataset.postTerms!) as {
-          categories: string[];
-          eras: string[];
+        terms: JSON.parse(element.dataset.postTerms) as {
+          categories: Array<string>;
+          eras: Array<string>;
         },
       }));
       const apply = () => {
@@ -92,10 +98,13 @@ const { categories, eras } = getPostFilterOptions(Astro.props.posts);
         for (const { element, terms } of posts) {
           const matches = matchesPostFilters(terms, category.value, era.value);
           element.hidden = !matches;
-          if (matches) count++;
+          if (matches) {
+            count++;
+          }
         }
-        for (const select of [category, era])
+        for (const select of [category, era]) {
           select.toggleAttribute("data-active", !!select.value);
+        }
         clear.hidden = !category.value && !era.value;
         empty.hidden = count > 0;
         status.textContent = `${count} ${count === 1 ? "post" : "posts"} shown`;
@@ -135,7 +144,7 @@ const { categories, eras } = getPostFilterOptions(Astro.props.posts);
       window.addEventListener("popstate", restore);
       this.cleanup = () => window.removeEventListener("popstate", restore);
       restore();
-      this.querySelector<HTMLElement>("[data-controls]")!.hidden = false;
+      controls.hidden = false;
     }
     private cleanup?: () => void;
     disconnectedCallback() {

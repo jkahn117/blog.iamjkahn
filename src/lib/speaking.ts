@@ -1,6 +1,8 @@
 import { getEmDashCollection, getEmDashEntry, getRequestContext } from "emdash";
 import type { CacheHint } from "emdash";
 
+import type { Speaking } from "../../emdash-env";
+
 export const speakingGroups = [
   { id: "conferences", title: "Conferences" },
   { id: "meetups", title: "Meet Ups" },
@@ -27,13 +29,14 @@ function text(value: unknown): string {
   return value;
 }
 
-function readTalk(value: unknown): SpeakingTalk {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+function readTalk(talk: Speaking): SpeakingTalk {
+  if (!talk || typeof talk !== "object" || Array.isArray(talk)) {
     throw new Error("Invalid Speaking entry.");
   }
-  const talk = value as Record<string, unknown>;
   const group = speakingGroups.find(({ id }) => id === talk.group)?.id;
-  if (!group) throw new Error("Unknown Speaking group.");
+  if (!group) {
+    throw new Error("Unknown Speaking group.");
+  }
   if (
     typeof talk.sort_order !== "number" ||
     !Number.isInteger(talk.sort_order)
@@ -46,7 +49,7 @@ function readTalk(value: unknown): SpeakingTalk {
     !/^https?:\/\//i.test(href) ||
     url.username ||
     url.password ||
-    [...href].some(
+    Array.from(href).some(
       (character) =>
         character.charCodeAt(0) <= 32 || character.charCodeAt(0) === 127,
     )
@@ -69,7 +72,7 @@ function readTalk(value: unknown): SpeakingTalk {
 
 export async function getSpeakingTalks() {
   const talks = new Map<string, SpeakingTalk>();
-  const cacheHints: CacheHint[] = [];
+  const cacheHints: Array<CacheHint> = [];
   let cursor: string | undefined;
   do {
     const result = await getEmDashCollection("speaking", {
@@ -77,7 +80,9 @@ export async function getSpeakingTalks() {
       limit: 100,
       cursor,
     });
-    if (result.error) throw result.error;
+    if (result.error) {
+      throw result.error;
+    }
     cacheHints.push(result.cacheHint);
     for (const entry of result.entries) {
       if (entry.data.status === "published") {
@@ -92,8 +97,9 @@ export async function getSpeakingTalks() {
   const preview = getRequestContext()?.preview;
   if (preview?.collection === "speaking") {
     const result = await getEmDashEntry("speaking", preview.id);
-    if (result.error && result.error.name !== "LiveEntryNotFoundError")
+    if (result.error && result.error.name !== "LiveEntryNotFoundError") {
       throw result.error;
+    }
     if (result.isPreview && result.entry) {
       const talk = readTalk(result.entry.data);
       talks.set(talk.id, talk);

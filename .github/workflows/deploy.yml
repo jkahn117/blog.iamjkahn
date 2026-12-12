@@ -1,7 +1,7 @@
-name: Deploy to Cloudflare Workers
+name: Checks and deploy to Cloudflare Workers
 
-# Automatic runs are paused; run manually from the Actions tab when needed.
 on:
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -13,16 +13,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6.0.9
-        with:
-          version: 10
 
       - name: Setup Node
         uses: actions/setup-node@v7.0.0
         with:
-          node-version: "24"
+          node-version-file: ".node-version"
           cache: "pnpm"
 
       - name: Install
@@ -44,40 +44,39 @@ jobs:
           PUBLIC_ANALYTICS_URL: https://cs.iamjkahn.com/tracker.js
           PUBLIC_BLUESKY_HANDLE: iamjkahn.com
 
-  deploy:
-    needs: checks
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
+      - name: Validate prebuilt Worker
+        run: pnpm run deploy --dry-run --no-provision
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6.0.9
-        with:
-          version: 10
+      - name: Preflight production migrations
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
+          : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare API token}"
+          database_id=$(jq -er '
+            .env.DB | select(.type == "d1") | .id |
+            select(test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"))
+          ' .cloudflare/output/v1/workers/default/worker.config.json)
 
-      - name: Setup Node
-        uses: actions/setup-node@v7.0.0
-        with:
-          node-version: "24"
-          cache: "pnpm"
-
-      - name: Install
-        run: pnpm install --frozen-lockfile
-
-      - name: Build
-        run: pnpm build
+          report=$(./node_modules/.bin/emdash migrate --manifest .emdash/migrations.json \
+            --d1 "$database_id" --status --json)
+          jq -es --arg db "$database_id" '
+            length == 1 and (.[0] |
+            .target.kind == "d1" and .target.resourceId == $db and
+            .target.accountId == env.CLOUDFLARE_ACCOUNT_ID and
+            .pending == [] and .unknownApplied == [] and (has("lock") | not))
+          ' <<< "$report" >/dev/null || {
+            echo "::error::D1 migration check failed. Verify the target, migrations, and lock before deploying."
+            jq '{pending, unknownApplied, lock}' <<< "$report"
+            exit 1
+          }
         env:
-          PUBLIC_SITE_URL: https://blog.iamjkahn.com
-          PUBLIC_ANALYTICS_URL: https://cs.iamjkahn.com/tracker.js
-          PUBLIC_BLUESKY_HANDLE: iamjkahn.com
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Deploy to Cloudflare Workers
-        uses: cloudflare/wrangler-action@v4.0.0
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Deploy prebuilt Worker
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        run: pnpm run deploy --no-provision
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

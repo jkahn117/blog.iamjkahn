@@ -10,13 +10,17 @@ const { entry, isPreview, cacheHint, error } = await getEmDashEntry(
   "pages",
   "about",
 );
-if (error && error.name !== "LiveEntryNotFoundError") throw error;
+if (error && error.name !== "LiveEntryNotFoundError") {
+  throw error;
+}
 const page =
   entry?.data.slug === "about" &&
   (isPreview || entry.data.status === "published")
     ? entry
     : null;
-if (!page) Astro.response.status = 404;
+if (!page) {
+  Astro.response.status = 404;
+}
 if (!page || isPreview) {
   Astro.response.headers.set("Cache-Control", "private, no-store");
   Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow");

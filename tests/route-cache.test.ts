@@ -3,6 +3,7 @@ import test from "node:test";
 
 import provider from "@astrojs/cloudflare/cache/provider";
 import { createContext, sequence } from "astro/middleware";
+import { cacheMediaResponse } from "emdash/media/image-endpoint";
 
 import config from "../astro.config.ts";
 import {
@@ -16,57 +17,64 @@ import {
 } from "../node_modules/astro/dist/core/cache/runtime/route-matching.js";
 import { onRequest as legacyRedirects } from "../src/middleware.ts";
 import { onRequest } from "../src/route-cache-middleware.ts";
+import { assertResponse } from "./assert-response.ts";
 
 const routes = compileCacheRoutes(config.routeRules!, "/", "never");
 
 const cmsImagePath =
   "/_image?href=%2F_emdash%2Fapi%2Fmedia%2Ffile%2Fphoto.jpg&w=576&h=640&f=webp&q=80";
 
-await test("CMS transformations cache for one day and retain validators", async () => {
-  for (const status of [200, 304]) {
-    const { context, cache, request } = fixture(cmsImagePath);
-    const response = await onRequest(
-      context,
-      async () =>
-        new Response(status === 304 ? null : "Image bytes", {
-          status,
-          headers: {
-            "Content-Type": "image/webp",
-            "Cache-Control": "public, max-age=0, must-revalidate",
-            ETag: 'W/"source-transform"',
-          },
-        }),
-    );
-    assert.ok(response instanceof Response);
-    applyCacheHeaders(cache, response, request);
-    assert.equal(
-      response.headers.get("Cache-Control"),
-      "public, max-age=86400",
-    );
-    assert.equal(
-      response.headers.get("Cloudflare-CDN-Cache-Control"),
-      "public, max-age=86400",
-    );
-    assert.equal(response.headers.get("ETag"), 'W/"source-transform"');
-  }
+await test("native CMS images retain purge tags and browser revalidation with a one-day edge cap", async () => {
+  const { context, cache, request } = fixture(cmsImagePath);
+  const response = await onRequest(context, async () => {
+    cacheMediaResponse(cache, "photo.jpg");
+    return new Response("Image bytes", {
+      headers: {
+        "Content-Type": "image/webp",
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        ETag: 'W/"source-transform"',
+      },
+    });
+  });
+  assertResponse(response);
+  applyCacheHeaders(cache, response, request);
+  assert.equal(
+    response.headers.get("Cache-Control"),
+    "public, max-age=0, must-revalidate",
+  );
+  assert.equal(
+    response.headers.get("Cloudflare-CDN-Cache-Control"),
+    "public, max-age=86400",
+  );
+  assert.ok(
+    response.headers
+      .get("Cache-Tag")
+      ?.split(",")
+      .includes("emdash:media:photo.jpg"),
+  );
+  assert.equal(response.headers.get("ETag"), 'W/"source-transform"');
 });
 
-await test("image caching requires a valid CMS transform and raster response", async () => {
-  for (const [path, contentType] of [
-    [cmsImagePath.replace("w=576", "w=-1"), "image/webp"],
-    ["/_image?href=https://example.com/photo.jpg&w=576", "image/webp"],
-    [cmsImagePath, "text/html"],
-    [cmsImagePath, "image/svg+xml"],
-  ]) {
+await test("only successful raster transforms with matching native media tags can be cached", async () => {
+  for (const [path, contentType, key, status] of [
+    [cmsImagePath, "image/webp", null, 200],
+    [cmsImagePath, "image/webp", "other.jpg", 200],
+    [cmsImagePath, "image/webp", "photo.jpg", 304],
+    [cmsImagePath, "text/html", "photo.jpg", 200],
+    [cmsImagePath, "image/svg+xml", "photo.jpg", 200],
+    ["/_emdash/api/media/file/photo.jpg", "image/jpeg", "photo.jpg", 200],
+  ] as const) {
     const { context, cache, request } = fixture(path);
-    const response = await onRequest(
-      context,
-      async () =>
-        new Response("Not cacheable", {
-          headers: { "Content-Type": contentType },
-        }),
-    );
-    assert.ok(response instanceof Response);
+    const response = await onRequest(context, async () => {
+      if (key) {
+        cacheMediaResponse(cache, key);
+      }
+      return new Response(null, {
+        status,
+        headers: { "Content-Type": contentType },
+      });
+    });
+    assertResponse(response);
     applyCacheHeaders(cache, response, request);
     assert.equal(isCacheActive(cache), false);
     assert.equal(
@@ -80,7 +88,9 @@ function fixture(path: string, init?: RequestInit) {
   const request = new Request(`https://blog.iamjkahn.com${path}`, init);
   const cache = new AstroCache(provider(undefined));
   const rule = matchCacheRoute(new URL(request.url).pathname, routes);
-  if (rule) cache.set(rule);
+  if (rule) {
+    cache.set(rule);
+  }
   const context = Object.assign(
     createContext({ request, defaultLocale: "en" }),
     { cache },
@@ -112,7 +122,7 @@ await test("each public CMS rule has a one-hour lifetime, native tags, and no SW
       cache.set({ tags: ["entry-fixture"] });
       return new Response("Published content");
     });
-    assert.ok(response instanceof Response);
+    assertResponse(response);
     applyCacheHeaders(cache, response, request);
     assert.equal(
       response.headers.get("Cloudflare-CDN-Cache-Control"),
@@ -151,7 +161,7 @@ await test("hints and component CDN headers cannot cache excluded routes", async
         },
       });
     });
-    assert.ok(response instanceof Response);
+    assertResponse(response);
     applyCacheHeaders(cache, response, request);
     assert.equal(isCacheActive(cache), false, path);
     assert.equal(
@@ -190,17 +200,22 @@ await test("errors, redirects, private responses and native opt-outs stay uncach
       if (scenario === "editor") {
         Object.assign(context.locals, { user: { id: "editor", role: 50 } });
       }
-      if (scenario === "native opt-out") cache.set(false);
+      if (scenario === "native opt-out") {
+        cache.set(false);
+      }
       const headers = new Headers();
-      if (["private", "no-store"].includes(scenario))
+      if (["private", "no-store"].includes(scenario)) {
         headers.set("Cache-Control", scenario);
-      if (scenario === "cookie") headers.set("Set-Cookie", "fixture=value");
+      }
+      if (scenario === "cookie") {
+        headers.set("Set-Cookie", "fixture=value");
+      }
       return new Response("Not shareable", {
         status: /^\d+$/.test(scenario) ? Number(scenario) : 200,
         headers,
       });
     });
-    assert.ok(response instanceof Response);
+    assertResponse(response);
     applyCacheHeaders(cache, response, request);
     assert.equal(isCacheActive(cache), false, scenario);
     assert.equal(
@@ -234,7 +249,7 @@ await test("every preview and edit URL stays private even if rendering sets hint
       cache.set({ tags: ["entry-fixture"] });
       return new Response("Preview or edit content");
     });
-    assert.ok(response instanceof Response);
+    assertResponse(response);
     applyCacheHeaders(cache, response, request);
     assert.equal(isCacheActive(cache), false);
     assert.equal(
@@ -252,7 +267,7 @@ await test("legacy middleware redirects never announce cache intent", async () =
       context,
       async () => new Response("Unexpected render"),
     );
-    assert.ok(response instanceof Response);
+    assertResponse(response);
     applyCacheHeaders(cache, response, request);
     assert.equal(response.status, 301);
     assert.equal(response.headers.get("Location"), "/posts/2020/02/story");

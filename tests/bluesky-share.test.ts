@@ -4,32 +4,35 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { mock } from "node:test";
 
 import { lexicons } from "@atproto/api";
+import type { AppBskyEmbedExternal } from "@atproto/api";
 import { TID } from "@atproto/common-web";
 import {
   validateBlockResponse,
-  type BlockResponse,
-  type ButtonElement,
+  validateBlocks,
 } from "@emdash-cms/blocks/server";
+import type { BlockResponse, ButtonElement } from "@emdash-cms/blocks/server";
 import {
   ContentRepository,
   MediaRepository,
   OptionsRepository,
   UserRepository,
-  type Storage,
 } from "emdash";
+import type { Storage } from "emdash";
 import { createDialect } from "emdash/db/sqlite";
 
+import type { Post } from "../emdash-env.ts";
 import {
   ACCOUNT_KEY,
   BOUNDARY_KEY,
   CREATE_URL,
   GET_URL,
+  readDelivery,
   SESSION_URL,
-  type Delivery,
 } from "../src/plugins/bluesky-share/delivery.ts";
+import type { Delivery } from "../src/plugins/bluesky-share/delivery.ts";
 import { UPLOAD_URL } from "../src/plugins/bluesky-share/image.ts";
 import { createPlugin } from "../src/plugins/bluesky-share/index.ts";
 import { announcement } from "../src/plugins/bluesky-share/post.ts";
@@ -40,20 +43,23 @@ import { announcement } from "../src/plugins/bluesky-share/post.ts";
 // Supply only Astro virtual modules; unknown virtual APIs must still fail.
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    const modules: Record<string, string> = {
+    const modules = {
       "cloudflare:workers":
-        "export const env = new Proxy(process.env, { get(target, key) { return key === 'IMAGES' ? Reflect.get(globalThis, Symbol.for('bluesky-test-images')) : Reflect.get(target, key); } });",
+        "export const env = new Proxy(process.env, { get(target, key) { return key === 'IMAGES' ? globalThis[Symbol.for('bluesky-test-images')] : target[key]; } });",
+      "virtual:emdash/build": "export const devServer = false;",
       "virtual:emdash/config": "export default {};",
       "virtual:emdash/wait-until": "export const waitUntil = undefined;",
       "virtual:emdash/env": "export const env = undefined;",
       "virtual:emdash/object-cache":
         "export const createObjectCacheBackend = null;",
     };
-    if (specifier in modules)
+    const module = Object.entries(modules).find(([key]) => key === specifier);
+    if (module) {
       return {
-        url: `data:text/javascript,${encodeURIComponent(modules[specifier])}`,
+        url: `data:text/javascript,${encodeURIComponent(module[1])}`,
         shortCircuit: true,
       };
+    }
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
@@ -89,12 +95,178 @@ const OTHER_DID = "did:plc:zyxwvutsrqponmlkjihgfedc";
 const PASSWORD = "fixture-only-app-password";
 const TOKEN = "fixture-only-access-token";
 
-type CapturedRequest = {
-  url: string;
-  body: Record<string, unknown>;
+type LookupUrl = `${typeof GET_URL}?${string}`;
+type BlueskyRequests = {
+  upload: { url: typeof UPLOAD_URL; body: { bytes: Array<number> } };
+  session: {
+    url: typeof SESSION_URL;
+    body: { identifier: string; password: string };
+  };
+  create: {
+    url: typeof CREATE_URL;
+    body: { repo: string; rkey: string; record: unknown };
+  };
+  get: { url: LookupUrl; body: { repo: string; rkey: string } };
+};
+type CapturedRequest<T extends keyof BlueskyRequests> = BlueskyRequests[T] & {
   headers: Headers;
 };
-type NetworkReply = (request: CapturedRequest) => Response | Promise<Response>;
+type ObservedRequest = CapturedRequest<keyof BlueskyRequests>;
+type NetworkReply<T extends keyof BlueskyRequests> = (
+  request: CapturedRequest<T>,
+) => Response | Promise<Response>;
+type TransformCall = {
+  bytes: Uint8Array;
+  transform: ImageTransform;
+  output: ImageOutputOptions;
+};
+type TransformReply = (call: TransformCall) => Response | Promise<Response>;
+type FixtureFields = Partial<
+  Pick<
+    Post,
+    | "title"
+    | "excerpt"
+    | "legacy_route"
+    | "redirect_link"
+    | "legacy_published_at"
+    | "featured_image"
+  >
+>;
+type FixtureSettings = {
+  enabled?: boolean;
+  identifier?: string;
+  appPassword?: string;
+};
+
+const imagesKey = Symbol.for("bluesky-test-images");
+type ImageBinding = Pick<Env["IMAGES"], "input">;
+const fixtureGlobals: typeof globalThis & { [imagesKey]?: ImageBinding } =
+  globalThis;
+
+function isObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isLookupUrl(url: string): url is LookupUrl {
+  return url.startsWith(`${GET_URL}?`);
+}
+
+function isSessionBody(
+  value: unknown,
+): value is BlueskyRequests["session"]["body"] {
+  return (
+    isObject(value) &&
+    "identifier" in value &&
+    typeof value.identifier === "string" &&
+    "password" in value &&
+    typeof value.password === "string"
+  );
+}
+
+function isLookupBody(value: unknown): value is BlueskyRequests["get"]["body"] {
+  return (
+    isObject(value) &&
+    "repo" in value &&
+    typeof value.repo === "string" &&
+    "rkey" in value &&
+    typeof value.rkey === "string"
+  );
+}
+
+function isCreateBody(
+  value: unknown,
+): value is BlueskyRequests["create"]["body"] {
+  return isLookupBody(value) && "record" in value;
+}
+
+function assertBlockResponse(value: unknown): asserts value is BlockResponse {
+  const validation = validateBlockResponse(value, {});
+  assert.equal(validation.valid, true, JSON.stringify(validation.errors));
+}
+
+async function readBlockResponse(response: Response) {
+  const body: unknown = await response.json();
+  assert.ok(isObject(body) && "data" in body);
+  assertBlockResponse(body.data);
+  return { ...body, data: body.data };
+}
+
+function assertButton(value: unknown): asserts value is ButtonElement {
+  assert.ok(isObject(value) && "type" in value && value.type === "button");
+  const validation = validateBlocks(
+    [{ type: "actions", elements: [value] }],
+    {},
+  );
+  assert.equal(validation.valid, true, JSON.stringify(validation.errors));
+}
+
+// Stored thumbnails are wire values, not the SDK's BlobRef instances.
+type ExternalEmbed = {
+  $type: string;
+  external: Pick<
+    AppBskyEmbedExternal.External,
+    "uri" | "title" | "description"
+  > & {
+    thumb?: unknown;
+  };
+};
+
+function assertExternalEmbed(value: unknown): asserts value is ExternalEmbed {
+  assert.ok(
+    isObject(value) &&
+      "$type" in value &&
+      typeof value.$type === "string" &&
+      "external" in value,
+  );
+  const external = value.external;
+  assert.ok(
+    isObject(external) &&
+      "uri" in external &&
+      typeof external.uri === "string" &&
+      "title" in external &&
+      typeof external.title === "string" &&
+      "description" in external &&
+      typeof external.description === "string",
+  );
+}
+
+function makeAnnouncement(title: string, excerpt?: string) {
+  const publishedAt = "2026-11-15T12:00:00Z";
+  return announcement(
+    { id: "fixture", slug: "fixture", publishedAt, data: { title, excerpt } },
+    publishedAt,
+  );
+}
+
+function defaultTransformReply(): Response {
+  return new Response(new Uint8Array([255, 216, 255, 217]), {
+    headers: { "Content-Type": "image/jpeg" },
+  });
+}
+
+function defaultUploadReply({ body }: CapturedRequest<"upload">): Response {
+  return Response.json({
+    blob: {
+      $type: "blob",
+      ref: {
+        $link: "bafkreigh2akiscaildc6hmowxznwvwg4cebrq54x3uorbs4mvd5zdsz2cm",
+      },
+      mimeType: "image/jpeg",
+      size: body.bytes.length,
+    },
+  });
+}
+
+function defaultCreateReply({ body }: CapturedRequest<"create">): Response {
+  return Response.json({
+    uri: `at://${body.repo}/app.bsky.feed.post/${body.rkey}`,
+    cid: "fixture-cid",
+  });
+}
+
+function defaultGetReply(): Response {
+  return Response.json({ error: "RecordNotFound" }, { status: 400 });
+}
 
 async function nativeHost() {
   const dir = await mkdtemp(join(tmpdir(), "bluesky-native-"));
@@ -104,25 +276,14 @@ async function nativeHost() {
   const priorPassword = process.env.BLUESKY_APP_PASSWORD;
   process.env.PUBLIC_BLUESKY_HANDLE = "fixture.bsky.social";
   process.env.BLUESKY_APP_PASSWORD = PASSWORD;
-  const requests: CapturedRequest[] = [];
-  const logs: unknown[][] = [];
+  const requests: Array<ObservedRequest> = [];
+  const logs: Array<Array<unknown>> = [];
   const images = new Map<string, Uint8Array>();
-  type TransformCall = {
-    bytes: Uint8Array;
-    transform: ImageTransform;
-    output: ImageOutputOptions;
-  };
-  const transforms: TransformCall[] = [];
-  let transformReply: (
-    call: TransformCall,
-  ) => Response | Promise<Response> = () =>
-    new Response(new Uint8Array([255, 216, 255, 217]), {
-      headers: { "Content-Type": "image/jpeg" },
-    });
-  const imagesKey = Symbol.for("bluesky-test-images");
-  const priorImages = Reflect.get(globalThis, imagesKey);
-  const imageBinding: Pick<Env["IMAGES"], "input"> = {
-    input(stream) {
+  const transforms: Array<TransformCall> = [];
+  let transformReply: TransformReply = defaultTransformReply;
+  const priorImages = fixtureGlobals[imagesKey];
+  const imageBinding: ImageBinding = {
+    input(stream: ReadableStream<Uint8Array>) {
       let transform: ImageTransform = {};
       const handle: ImageTransformer = {
         transform(options) {
@@ -151,37 +312,19 @@ async function nativeHost() {
       return handle;
     },
   };
-  Reflect.set(globalThis, imagesKey, imageBinding);
-  let uploadReply: NetworkReply = ({ body }) =>
-    Response.json({
-      blob: {
-        $type: "blob",
-        ref: {
-          $link: "bafkreigh2akiscaildc6hmowxznwvwg4cebrq54x3uorbs4mvd5zdsz2cm",
-        },
-        mimeType: "image/jpeg",
-        size: (body.bytes as number[]).length,
-      },
-    });
+  fixtureGlobals[imagesKey] = imageBinding;
+  let uploadReply: NetworkReply<"upload"> = defaultUploadReply;
   let sessionDid = DID;
-  let sessionReply: NetworkReply = () =>
+  let sessionReply: NetworkReply<"session"> = () =>
     Response.json({ did: sessionDid, accessJwt: TOKEN });
-  let createReply: NetworkReply = ({ body }) =>
-    Response.json({
-      uri: `at://${body.repo}/app.bsky.feed.post/${body.rkey}`,
-      cid: "fixture-cid",
-    });
-  let getReply: NetworkReply = () =>
-    Response.json({ error: "RecordNotFound" }, { status: 400 });
+  let createReply: NetworkReply<"create"> = defaultCreateReply;
+  let getReply: NetworkReply<"get"> = defaultGetReply;
   const originalFetch = globalThis.fetch;
-  const originalError = console.error;
-  const originalWarn = console.warn;
-  console.error = (...args: unknown[]) => {
+  const captureLog = (...args: Array<unknown>) => {
     logs.push(args);
   };
-  console.warn = (...args: unknown[]) => {
-    logs.push(args);
-  };
+  const errorMock = mock.method(globalThis.console, "error", captureLog);
+  const warnMock = mock.method(globalThis.console, "warn", captureLog);
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
@@ -197,21 +340,50 @@ async function nativeHost() {
         Answer: [{ type: 1, data: "93.184.216.34" }],
       });
     }
-    const captured = {
-      url: request.url,
-      body:
-        request.url === UPLOAD_URL
-          ? { bytes: [...new Uint8Array(await request.arrayBuffer())] }
-          : request.method === "GET"
-            ? Object.fromEntries(url.searchParams)
-            : (JSON.parse(await request.text()) as Record<string, unknown>),
-      headers: request.headers,
-    };
-    requests.push(captured);
-    if (request.url === UPLOAD_URL) return uploadReply(captured);
-    if (request.url === SESSION_URL) return sessionReply(captured);
-    if (request.url === CREATE_URL) return createReply(captured);
-    if (url.origin + url.pathname === GET_URL) return getReply(captured);
+    const { url: requestUrl, headers } = request;
+    if (requestUrl === UPLOAD_URL) {
+      const captured: CapturedRequest<"upload"> = {
+        url: requestUrl,
+        body: { bytes: [...new Uint8Array(await request.arrayBuffer())] },
+        headers,
+      };
+      requests.push(captured);
+      return uploadReply(captured);
+    }
+    if (requestUrl === SESSION_URL) {
+      const body: unknown = await request.json();
+      assert.ok(isSessionBody(body), "Expected a Bluesky session request");
+      const captured: CapturedRequest<"session"> = {
+        url: requestUrl,
+        body,
+        headers,
+      };
+      requests.push(captured);
+      return sessionReply(captured);
+    }
+    if (requestUrl === CREATE_URL) {
+      const body: unknown = await request.json();
+      assert.ok(isCreateBody(body), "Expected a Bluesky create request");
+      const captured: CapturedRequest<"create"> = {
+        url: requestUrl,
+        body,
+        headers,
+      };
+      requests.push(captured);
+      return createReply(captured);
+    }
+    if (isLookupUrl(requestUrl)) {
+      assert.equal(request.method, "GET");
+      const body = Object.fromEntries(url.searchParams);
+      assert.ok(isLookupBody(body), "Expected a Bluesky lookup request");
+      const captured: CapturedRequest<"get"> = {
+        url: requestUrl,
+        body,
+        headers,
+      };
+      requests.push(captured);
+      return getReply(captured);
+    }
     throw new Error("Unexpected outbound request blocked by test");
   };
   const deps = {
@@ -223,12 +395,14 @@ async function nativeHost() {
         config: { url: join(dir, "cms.sqlite") },
       },
     },
-    plugins: [] as ReturnType<typeof createPlugin>[],
+    plugins: [] as Array<ReturnType<typeof createPlugin>>,
     createDialect,
     createStorage: (): Storage => ({
       async download(key) {
         const bytes = images.get(key);
-        if (!bytes) throw new Error("Missing fixture image");
+        if (!bytes) {
+          throw new Error("Missing fixture image");
+        }
         return {
           body: new ReadableStream({
             start(controller) {
@@ -303,20 +477,23 @@ async function nativeHost() {
     role: "subscriber",
   });
   async function fixture(
-    data: Record<string, unknown> = {},
+    data: FixtureFields = {},
     options: {
       collection?: string;
       status?: string;
       publishedAt?: string;
     } = {},
   ) {
-    return new ContentRepository(runtime.db).create({
+    const input: Parameters<ContentRepository["create"]>[0] = {
       type: options.collection ?? "posts",
       slug: `fixture-${crypto.randomUUID()}`,
       status: options.status ?? "draft",
       data: { title: "Fixture post", excerpt: "A fixture excerpt", ...data },
-      ...(options.publishedAt ? { publishedAt: options.publishedAt } : {}),
-    });
+    };
+    if (options.publishedAt) {
+      input.publishedAt = options.publishedAt;
+    }
+    return new ContentRepository(runtime.db).create(input);
   }
   async function restart() {
     await waitForDeferredTasks();
@@ -337,7 +514,7 @@ async function nativeHost() {
       transformReply = value;
     },
     set imagesAvailable(value: boolean) {
-      Reflect.set(globalThis, imagesKey, value ? imageBinding : undefined);
+      fixtureGlobals[imagesKey] = value ? imageBinding : undefined;
     },
     async image(
       bytes = new Uint8Array([255, 216, 255, 217]),
@@ -353,7 +530,7 @@ async function nativeHost() {
         status: "ready",
       });
     },
-    set uploadReply(value: NetworkReply) {
+    set uploadReply(value: NetworkReply<"upload">) {
       uploadReply = value;
     },
     admin,
@@ -365,13 +542,13 @@ async function nativeHost() {
     set did(value: string) {
       sessionDid = value;
     },
-    set createReply(value: NetworkReply) {
+    set createReply(value: NetworkReply<"create">) {
       createReply = value;
     },
-    set sessionReply(value: NetworkReply) {
+    set sessionReply(value: NetworkReply<"session">) {
       sessionReply = value;
     },
-    set getReply(value: NetworkReply) {
+    set getReply(value: NetworkReply<"get">) {
       getReply = value;
     },
     async start() {
@@ -379,7 +556,7 @@ async function nativeHost() {
       await restart();
     },
     restart,
-    async settings(values: Record<string, unknown> = {}) {
+    async settings(values: FixtureSettings = {}) {
       const result = await handlePluginSettingsUpdate(
         runtime.db,
         plugin.id,
@@ -406,7 +583,10 @@ async function nativeHost() {
         .where("collection", "=", "deliveries")
         .where("id", "=", id)
         .executeTakeFirst();
-      return row ? (JSON.parse(row.data) as Delivery) : null;
+      if (!row) {
+        return null;
+      }
+      return readDelivery(JSON.parse(row.data));
     },
     async boundary() {
       return new OptionsRepository(runtime.db).get(
@@ -421,6 +601,16 @@ async function nativeHost() {
         input?: unknown;
       } = {},
     ) {
+      const headers = new Headers({ "Content-Type": "application/json" });
+      if (options.csrf) {
+        headers.set("X-EmDash-Request", "1");
+      }
+      const init: RequestInit = { method: options.method ?? "POST", headers };
+      if (init.method !== "GET") {
+        init.body = JSON.stringify(
+          options.input ?? { type: "page_load", page: "/status" },
+        );
+      }
       return dispatchPluginApiRequest({
         runtime,
         pluginId: plugin.id,
@@ -428,20 +618,7 @@ async function nativeHost() {
         user: options.user,
         request: new Request(
           "https://blog.iamjkahn.com/_emdash/api/plugins/bluesky-share/admin",
-          {
-            method: options.method ?? "POST",
-            headers: {
-              "Content-Type": "application/json",
-              ...(options.csrf ? { "X-EmDash-Request": "1" } : {}),
-            },
-            ...(options.method === "GET"
-              ? {}
-              : {
-                  body: JSON.stringify(
-                    options.input ?? { type: "page_load", page: "/status" },
-                  ),
-                }),
-          },
+          init,
         ),
       });
     },
@@ -449,25 +626,31 @@ async function nativeHost() {
       await waitForDeferredTasks();
       await runtime.shutdown();
       await runtime.db.destroy();
-      Reflect.set(globalThis, imagesKey, priorImages);
+      fixtureGlobals[imagesKey] = priorImages;
       globalThis.fetch = originalFetch;
-      console.error = originalError;
-      console.warn = originalWarn;
-      if (priorKey === undefined)
+      errorMock.mock.restore();
+      warnMock.mock.restore();
+      if (priorKey === undefined) {
         Reflect.deleteProperty(process.env, "EMDASH_ENCRYPTION_KEY");
-      else process.env.EMDASH_ENCRYPTION_KEY = priorKey;
-      if (priorHandle === undefined)
+      } else {
+        process.env.EMDASH_ENCRYPTION_KEY = priorKey;
+      }
+      if (priorHandle === undefined) {
         Reflect.deleteProperty(process.env, "PUBLIC_BLUESKY_HANDLE");
-      else process.env.PUBLIC_BLUESKY_HANDLE = priorHandle;
-      if (priorPassword === undefined)
+      } else {
+        process.env.PUBLIC_BLUESKY_HANDLE = priorHandle;
+      }
+      if (priorPassword === undefined) {
         Reflect.deleteProperty(process.env, "BLUESKY_APP_PASSWORD");
-      else process.env.BLUESKY_APP_PASSWORD = priorPassword;
+      } else {
+        process.env.BLUESKY_APP_PASSWORD = priorPassword;
+      }
       await rm(dir, { recursive: true, force: true });
     },
   };
 }
 
-test("real native publication persists a shared announcement and authenticates its admin route", async (t) => {
+void test("real native publication persists a shared announcement and authenticates its admin route", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -484,12 +667,11 @@ test("real native publication persists a shared announcement and authenticates i
   assert.equal((await host.route()).status, 401);
   const response = await host.route({ user: host.admin, csrf: true });
   assert.equal(response.status, 200);
-  const body = (await response.json()) as { data: BlockResponse };
+  const body = await readBlockResponse(response);
   assert.match(JSON.stringify(body), /View post/);
-  assert.equal(validateBlockResponse(body.data, {}).valid, true);
 });
 
-test("native admin finds and recovers older unresolved announcements beyond the newest unfiltered page", async (t) => {
+void test("native admin finds and recovers older unresolved announcements beyond the newest unfiltered page", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -519,24 +701,23 @@ test("native admin finds and recovers older unresolved announcements beyond the 
   );
 
   async function page(action?: ButtonElement) {
-    const response = await host.route({
+    const options: NonNullable<Parameters<typeof host.route>[0]> = {
       user: host.admin,
       csrf: true,
-      ...(action
-        ? {
-            input: {
-              type: "block_action",
-              action_id: action.action_id,
-              value: action.value,
-            },
-          }
-        : {}),
-    });
+    };
+    if (action) {
+      options.input = {
+        type: "block_action",
+        action_id: action.action_id,
+        value: action.value,
+      };
+    }
+    const response = await host.route(options);
     assert.equal(response.status, 200);
-    const body = ((await response.json()) as { data: BlockResponse }).data;
-    assert.equal(validateBlockResponse(body, {}).valid, true);
-    for (const secret of [PASSWORD, TOKEN])
+    const { data: body } = await readBlockResponse(response);
+    for (const secret of [PASSWORD, TOKEN]) {
       assert.equal(JSON.stringify(body).includes(secret), false);
+    }
     const table = body.blocks.find((block) => block.type === "table");
     assert.ok(table?.type === "table");
     const buttons = body.blocks
@@ -548,16 +729,19 @@ test("native admin finds and recovers older unresolved announcements beyond the 
   assert.equal(first.rows.length, 25);
   assert.ok(first.rows.every((row) => row.status === "shared"));
   const unresolved = await page(
-    first.buttons.find((button) => button.label === "Unresolved")!,
+    first.buttons.find((button) => button.label === "Unresolved"),
   );
   assert.equal(unresolved.rows.length, 25);
   assert.ok(unresolved.rows.every((row) => row.status === "skipped"));
   const older = await page(
-    unresolved.buttons.find((button) => button.label === "Older")!,
+    unresolved.buttons.find((button) => button.label === "Older"),
   );
   assert.equal(older.rows.length, 2);
-  const send = older.rows[0].link as ButtonElement;
-  const sourceId = (send.value as { sourceId: string }).sourceId;
+  const send = older.rows[0].link;
+  assertButton(send);
+  assert.ok(isObject(send.value) && "sourceId" in send.value);
+  const { sourceId } = send.value;
+  assert.ok(typeof sourceId === "string");
   const before = await host.record(sourceId);
   const recovered = await page(send);
   assert.equal(recovered.rows.length, 1);
@@ -570,11 +754,11 @@ test("native admin finds and recovers older unresolved announcements beyond the 
   );
 
   let full = await page(
-    recovered.buttons.find((button) => button.label === "Full history")!,
+    recovered.buttons.find((button) => button.label === "Full history"),
   );
   const rows = [...full.rows];
   while (full.buttons.some((button) => button.label === "Older")) {
-    full = await page(full.buttons.find((button) => button.label === "Older")!);
+    full = await page(full.buttons.find((button) => button.label === "Older"));
     rows.push(...full.rows);
   }
   assert.equal(rows.length, 52);
@@ -582,10 +766,11 @@ test("native admin finds and recovers older unresolved announcements beyond the 
   const shared = rows.find((row) => row.title === older.rows[0].title);
   assert.ok(shared);
   assert.equal(shared.status, "shared");
-  assert.equal((shared.link as { type: string }).type, "link");
+  assert.ok(isObject(shared.link) && "type" in shared.link);
+  assert.equal(shared.link.type, "link");
 });
 
-test("drafts, previews, excluded collections and editorial changes never create repeat announcements", async (t) => {
+void test("drafts, previews, excluded collections and editorial changes never create repeat announcements", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -652,7 +837,7 @@ test("drafts, previews, excluded collections and editorial changes never create 
   assert.equal(host.requests.filter((r) => r.url === CREATE_URL).length, 1);
 });
 
-test("the enablement snapshot excludes old published identities, including unpublished and date-edited history", async (t) => {
+void test("the enablement snapshot excludes old published identities, including unpublished and date-edited history", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   const old = await host.fixture(
@@ -681,8 +866,9 @@ test("the enablement snapshot excludes old published identities, including unpub
     ).success,
     true,
   );
-  for (const item of [old, unpublished, futureDated])
+  for (const item of [old, unpublished, futureDated]) {
     await host.publish(item.id);
+  }
   assert.equal(host.requests.length, 0);
   await host.runtime.setPluginStatus(plugin.id, "inactive");
   await host.runtime.setPluginStatus(plugin.id, "active");
@@ -696,12 +882,13 @@ test("the enablement snapshot excludes old published identities, including unpub
   );
   await host.publish(imported.id);
   assert.equal(await host.record(imported.id), null);
-  for (const item of [old, unpublished, futureDated])
+  for (const item of [old, unpublished, futureDated]) {
     assert.equal(await host.record(item.id), null);
+  }
   assert.equal(host.requests.filter((r) => r.url === CREATE_URL).length, 1);
 });
 
-test("a migrated draft is announced on first publication despite its old legacy date", async (t) => {
+void test("a migrated draft is announced on first publication despite its old legacy date", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   const post = await host.fixture({
@@ -729,13 +916,13 @@ test("a migrated draft is announced on first publication despite its old legacy 
   );
 });
 
-test("scheduled content is announced only by the native due-publication action", async (t) => {
+void test("scheduled content is announced only by the native due-publication action", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
   await host.settings();
   const post = await host.fixture();
-  const scheduledAt = new Date(Date.now() + 60000).toISOString();
+  const scheduledAt = new Date(Date.now() + 60_000).toISOString();
   assert.equal(
     (await host.runtime.handleContentSchedule("posts", post.id, scheduledAt))
       .success,
@@ -754,7 +941,7 @@ test("scheduled content is announced only by the native due-publication action",
   assert.equal((await host.record(post.id))?.status, "shared");
 });
 
-test("announcements reuse native and preserved legacy URLs, external destinations and bounded Unicode text", async (t) => {
+void test("announcements reuse native and preserved legacy URLs, external destinations and bounded Unicode text", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -791,68 +978,63 @@ test("announcements reuse native and preserved legacy URLs, external destination
     assert.equal(TID.is(delivery.rkey), true);
     const payload = delivery.payload;
     lexicons.assertValidRecord("app.bsky.feed.post", payload);
-    assert.equal(payload.facets, undefined);
+    assert.equal("facets" in payload ? payload.facets : undefined, undefined);
     assert.equal(payload.text, data.excerpt ?? "A fixture excerpt");
     assert.equal(payload.text.includes("https://"), false);
-    const url = (payload.embed as { external: { uri: string } }).external.uri;
-    assert.equal(
-      (payload.embed as { external: { thumb?: unknown } }).external.thumb,
-      undefined,
-    );
-    if (destination) assert.equal(url, destination);
-    else
+    const { embed } = payload;
+    assertExternalEmbed(embed);
+    const url = embed.external.uri;
+    assert.equal(embed.external.thumb, undefined);
+    if (destination) {
+      assert.equal(url, destination);
+    } else {
       assert.match(
         String(url),
         /^https:\/\/blog\.iamjkahn\.com\/posts\/\d{4}\/\d{2}\/fixture-/,
       );
-    assert.equal(payload.embed?.$type, "app.bsky.embed.external");
+    }
+    assert.equal(embed.$type, "app.bsky.embed.external");
+    assert.equal(embed.external.uri, url);
     assert.equal(
-      (payload.embed as { external: { uri: string; description: string } })
-        .external.uri,
-      url,
-    );
-    assert.equal(
-      (payload.embed as { external: { description: string } }).external
-        .description,
+      embed.external.description,
       data.excerpt ?? "A fixture excerpt",
     );
   }
 });
 
-test("announcement text uses the excerpt, falls back to the title and truncates at sentence or word boundaries", () => {
-  const make = (title: string, excerpt?: string) =>
-    announcement(
-      {
-        id: "fixture",
-        slug: "fixture",
-        publishedAt: "2026-11-15T12:00:00Z",
-        data: { title, excerpt },
-      },
-      "2026-11-15T12:00:00Z",
-    );
-  const short = make("A title", "  An excerpt  ");
+void test("announcement text uses the excerpt, falls back to the title and truncates at sentence or word boundaries", () => {
+  const short = makeAnnouncement("A title", "  An excerpt  ");
   assert.equal(short.text, "An excerpt");
+  assertExternalEmbed(short.embed);
+  assert.equal(short.embed.external.title, "A title");
+  assert.equal(makeAnnouncement(" A title ").text, "A title");
+  assert.equal(makeAnnouncement("A title", "  ").text, "A title");
   assert.equal(
-    (short.embed as { external: { title: string } }).external.title,
-    "A title",
+    makeAnnouncement("A title", "x".repeat(300)).text,
+    "x".repeat(300),
   );
-  assert.equal(make(" A title ").text, "A title");
-  assert.equal(make("A title", "  ").text, "A title");
-  assert.equal(make("A title", "x".repeat(300)).text, "x".repeat(300));
   assert.equal(
-    make("A title", "First sentence. Second sentence! " + "word ".repeat(100))
-      .text,
+    makeAnnouncement(
+      "A title",
+      "First sentence. Second sentence! " + "word ".repeat(100),
+    ).text,
     "First sentence. Second sentence!",
   );
   assert.equal(
-    make("A title", "word ".repeat(59) + "unfinishedword ".repeat(10)).text,
+    makeAnnouncement(
+      "A title",
+      "word ".repeat(59) + "unfinishedword ".repeat(10),
+    ).text,
     "word ".repeat(59).trimEnd() + "…",
   );
-  assert.equal(make("A title", "x".repeat(301)).text, "x".repeat(299) + "…");
+  assert.equal(
+    makeAnnouncement("A title", "x".repeat(301)).text,
+    "x".repeat(299) + "…",
+  );
   for (const record of [
-    make("A title", "🧑🏽‍💻é日本語".repeat(400)),
-    make("🧑🏽‍💻".repeat(400)),
-    make("A title", ("a" + "\u0301".repeat(30)).repeat(400)),
+    makeAnnouncement("A title", "🧑🏽‍💻é日本語".repeat(400)),
+    makeAnnouncement("🧑🏽‍💻".repeat(400)),
+    makeAnnouncement("A title", ("a" + "\u0301".repeat(30)).repeat(400)),
   ]) {
     lexicons.assertValidRecord("app.bsky.feed.post", record);
     assert.ok(
@@ -864,10 +1046,14 @@ test("announcement text uses the excerpt, falls back to the title and truncates 
     );
     assert.ok(new TextEncoder().encode(record.text).length <= 3000);
   }
-  assert.ok(make("A title", "A long excerpt ".repeat(100)).text.endsWith("…"));
+  assert.ok(
+    makeAnnouncement("A title", "A long excerpt ".repeat(100)).text.endsWith(
+      "…",
+    ),
+  );
 });
 
-test("only the selected featured image is uploaded and frozen before creating a post", async (t) => {
+void test("only the selected featured image is uploaded and frozen before creating a post", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -891,19 +1077,21 @@ test("only the selected featured image is uploaded and frozen before creating a 
     "uncertain",
     JSON.stringify({ original, requests: host.requests, logs: host.logs }),
   );
-  const upload = host.requests.find((request) => request.url === UPLOAD_URL)!;
+  const upload = host.requests.find((request) => request.url === UPLOAD_URL);
+  assert.ok(upload);
   assert.deepEqual(upload.body.bytes, [...bytes]);
   assert.deepEqual(host.transforms, []);
   assert.equal(upload.headers.get("Authorization"), `Bearer ${TOKEN}`);
   assert.equal(upload.headers.get("Content-Type"), "image/jpeg");
-  const embed = original?.payload?.embed as { external: { thumb: unknown } };
+  const embed = original?.payload?.embed;
+  assertExternalEmbed(embed);
   assert.ok(embed.external.thumb);
   // An uncertain retry reconciles the identical thumbnail without uploading again.
   await host.restart();
   host.getReply = () =>
     Response.json({
-      uri: `at://${DID}/app.bsky.feed.post/${original!.rkey}`,
-      value: original!.payload,
+      uri: `at://${DID}/app.bsky.feed.post/${original.rkey}`,
+      value: original.payload,
     });
   await host.route({
     user: host.admin,
@@ -918,13 +1106,13 @@ test("only the selected featured image is uploaded and frozen before creating a 
   );
 });
 
-test("large featured images and other formats are transformed before upload", async (t) => {
+void test("large featured images and other formats are transformed before upload", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
   await host.settings();
   for (const [mimeType, size] of [
-    ["image/jpeg", 1000001],
+    ["image/jpeg", 1_000_001],
     ["image/webp", 10],
   ] as const) {
     const bytes = new Uint8Array(size).fill(42);
@@ -947,13 +1135,14 @@ test("large featured images and other formats are transformed before upload", as
     });
     const upload = host.requests.findLast(
       (request) => request.url === UPLOAD_URL,
-    )!;
+    );
+    assert.ok(upload);
     assert.equal(upload.headers.get("Content-Type"), "image/jpeg");
     assert.deepEqual(upload.body.bytes, [255, 216, 255, 217]);
   }
 });
 
-test("an oversized transform is cancelled and retried once from the original", async (t) => {
+void test("an oversized transform is cancelled and retried once from the original", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -964,7 +1153,7 @@ test("an oversized transform is cancelled and retried once from the original", a
       ? new Response(
           new ReadableStream({
             start(controller) {
-              controller.enqueue(new Uint8Array(1000001));
+              controller.enqueue(new Uint8Array(1_000_001));
             },
             cancel() {
               cancelled = true;
@@ -975,7 +1164,7 @@ test("an oversized transform is cancelled and retried once from the original", a
       : new Response(new Uint8Array([1, 2, 3]), {
           headers: { "Content-Type": "image/jpeg" },
         });
-  const source = new Uint8Array(1000001).fill(42);
+  const source = new Uint8Array(1_000_001).fill(42);
   const image = await host.image(source);
   const post = await host.fixture({ featured_image: { id: image.id } });
   await host.publish(post.id);
@@ -991,12 +1180,12 @@ test("an oversized transform is cancelled and retried once from the original", a
   assert.equal(host.transforms[1].output.quality, 65);
 });
 
-test("transform failures and persistently oversized results never upload or create a post", async (t) => {
+void test("transform failures and persistently oversized results never upload or create a post", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
   await host.settings();
-  const image = await host.image(new Uint8Array(1000001));
+  const image = await host.image(new Uint8Array(1_000_001));
   for (const reply of [
     () => {
       throw new Error("Images unavailable");
@@ -1008,7 +1197,7 @@ test("transform failures and persistently oversized results never upload or crea
       }),
     () => new Response(null, { headers: { "Content-Type": "image/jpeg" } }),
     () =>
-      new Response(new Uint8Array(1000001), {
+      new Response(new Uint8Array(1_000_001), {
         headers: { "Content-Type": "image/jpeg" },
       }),
   ]) {
@@ -1030,13 +1219,13 @@ test("transform failures and persistently oversized results never upload or crea
   );
 });
 
-test("a missing Images binding blocks only images requiring transformation", async (t) => {
+void test("a missing Images binding blocks only images requiring transformation", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
   await host.settings();
   host.imagesAvailable = false;
-  const large = await host.image(new Uint8Array(1000001));
+  const large = await host.image(new Uint8Array(1_000_001));
   const blocked = await host.fixture({ featured_image: { id: large.id } });
   await host.publish(blocked.id);
   assert.equal(
@@ -1053,7 +1242,7 @@ test("a missing Images binding blocks only images requiring transformation", asy
   assert.deepEqual(host.transforms, []);
 });
 
-test("missing, over-limit or non-image featured assets stop delivery without an image fallback", async (t) => {
+void test("missing, over-limit or non-image featured assets stop delivery without an image fallback", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1076,7 +1265,7 @@ test("missing, over-limit or non-image featured assets stop delivery without an 
   );
 });
 
-test("rejected or malformed image uploads remain retryable without creating a text-only post", async (t) => {
+void test("rejected or malformed image uploads remain retryable without creating a text-only post", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1102,7 +1291,7 @@ test("rejected or malformed image uploads remain retryable without creating a te
   );
 });
 
-test("invalid destinations remain unsent without following article URLs", async (t) => {
+void test("invalid destinations remain unsent without following article URLs", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1133,7 +1322,7 @@ test("invalid destinations remain unsent without following article URLs", async 
   assert.equal((await host.record(corrected.id))?.status, "shared");
 });
 
-test("Worker credentials stay out of settings and missing bindings fail closed", async (t) => {
+void test("Worker credentials stay out of settings and missing bindings fail closed", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1180,8 +1369,10 @@ test("Worker credentials stay out of settings and missing bindings fail closed",
   const fresh = await host.fixture();
   await host.publish(fresh.id);
   assert.equal((await host.record(fresh.id))?.status, "shared");
-  assert.equal(host.requests[0].body.identifier, "fixture.bsky.social");
-  assert.equal(host.requests[0].body.password, PASSWORD);
+  const fallbackSession = host.requests[0];
+  assert.equal(fallbackSession.url, SESSION_URL);
+  assert.equal(fallbackSession.body.identifier, "fixture.bsky.social");
+  assert.equal(fallbackSession.body.password, PASSWORD);
   process.env.EMDASH_ENCRYPTION_KEY = key;
   await host.settings({
     identifier: "override.bsky.social",
@@ -1190,9 +1381,10 @@ test("Worker credentials stay out of settings and missing bindings fail closed",
   const overridden = await host.fixture();
   await host.publish(overridden.id);
   assert.equal((await host.record(overridden.id))?.status, "shared");
-  const session = host.requests
-    .filter((request) => request.url === SESSION_URL)
-    .at(-1)!;
+  const session = host.requests.findLast(
+    (request) => request.url === SESSION_URL,
+  );
+  assert.ok(session);
   assert.equal(session.body.identifier, "override.bsky.social");
   assert.equal(session.body.password, "fixture-override-password");
   const stored = await new OptionsRepository(host.runtime.db).get(
@@ -1204,7 +1396,7 @@ test("Worker credentials stay out of settings and missing bindings fail closed",
   );
 });
 
-test("overlapping real publication and duplicate initial events share one atomic claim", async (t) => {
+void test("overlapping real publication and duplicate initial events share one atomic claim", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1256,7 +1448,7 @@ test("overlapping real publication and duplicate initial events share one atomic
   assert.equal((await host.record(post.id))?.status, "shared");
 });
 
-test("an accepted create with a lost response stays uncertain with frozen identity and payload across restart", async (t) => {
+void test("an accepted create with a lost response stays uncertain with frozen identity and payload across restart", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1308,13 +1500,7 @@ test("an accepted create with a lost response stays uncertain with frozen identi
     return Response.json({ uri, value: remote.get(uri) });
   };
   const recovered = await host.route({ user: host.admin, csrf: true, input });
-  assert.equal(
-    validateBlockResponse(
-      ((await recovered.json()) as { data: BlockResponse }).data,
-      {},
-    ).valid,
-    true,
-  );
+  await readBlockResponse(recovered);
   const shared = await host.record(post.id);
   assert.equal(shared?.status, "shared");
   assert.equal(shared?.rkey, record.rkey);
@@ -1328,11 +1514,12 @@ test("an accepted create with a lost response stays uncertain with frozen identi
     logs: host.logs,
     admin: await (await host.route({ user: host.admin, csrf: true })).json(),
   });
-  for (const secret of [PASSWORD, TOKEN])
+  for (const secret of [PASSWORD, TOKEN]) {
     assert.equal(serialized.includes(secret), false);
+  }
 });
 
-test("Re-share checks deletion and rebuilds from the current published content and featured image", async (t) => {
+void test("Re-share checks deletion and rebuilds from the current published content and featured image", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1341,11 +1528,11 @@ test("Re-share checks deletion and rebuilds from the current published content a
   await host.publish(post.id);
   const original = (await host.record(post.id))!;
   const page = await host.route({ user: host.admin, csrf: true });
-  const body = (await page.json()) as { data: BlockResponse };
-  assert.equal(validateBlockResponse(body.data, {}).valid, true);
+  const body = await readBlockResponse(page);
   const table = body.data.blocks.find((block) => block.type === "table");
   assert.ok(table?.type === "table");
-  const button = table.rows[0].reshare as ButtonElement;
+  const button = table.rows[0].reshare;
+  assertButton(button);
   assert.equal(button.label, "Re-share");
   assert.equal(button.confirm?.confirm, "Check and re-share");
   const input = {
@@ -1375,13 +1562,11 @@ test("Re-share checks deletion and rebuilds from the current published content a
   assert.equal(replacement.title, "Updated title");
   assert.equal(replacement.payload?.text, "Updated excerpt");
   assert.ok(replacement.payload);
-  assert.ok(
-    (replacement.payload.embed as { external: { thumb: unknown } }).external
-      .thumb,
-  );
+  assertExternalEmbed(replacement.payload.embed);
+  assert.ok(replacement.payload.embed.external.thumb);
   assert.equal(replacement.featuredImageId, image.id);
-  const lookups = host.requests.filter((request) =>
-    request.url.startsWith(GET_URL),
+  const lookups = host.requests.filter(
+    (request): request is CapturedRequest<"get"> => isLookupUrl(request.url),
   );
   assert.deepEqual(
     lookups.map((request) => request.body.rkey),
@@ -1397,7 +1582,7 @@ test("Re-share checks deletion and rebuilds from the current published content a
   );
 });
 
-test("Re-share leaves shared delivery unchanged unless Bluesky explicitly confirms deletion", async (t) => {
+void test("Re-share leaves shared delivery unchanged unless Bluesky explicitly confirms deletion", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1435,7 +1620,7 @@ test("Re-share leaves shared delivery unchanged unless Bluesky explicitly confir
   assert.equal(JSON.stringify(host.logs).includes(TOKEN), false);
 });
 
-test("Re-share preserves the original on configuration, account, content or image preparation failures", async (t) => {
+void test("Re-share preserves the original on configuration, account, content or image preparation failures", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1479,7 +1664,7 @@ test("Re-share preserves the original on configuration, account, content or imag
   );
 });
 
-test("overlapping Re-share requests and stale completed actions cannot create two replacements", async (t) => {
+void test("overlapping Re-share requests and stale completed actions cannot create two replacements", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1520,7 +1705,7 @@ test("overlapping Re-share requests and stale completed actions cannot create tw
   );
 });
 
-test("an interrupted Re-share recovers its frozen replacement after restart", async (t) => {
+void test("an interrupted Re-share recovers its frozen replacement after restart", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1560,7 +1745,7 @@ test("an interrupted Re-share recovers its frozen replacement after restart", as
   );
 });
 
-test("Re-share requires authorization, CSRF and the displayed shared record key", async (t) => {
+void test("Re-share requires authorization, CSRF and the displayed shared record key", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1601,7 +1786,7 @@ test("Re-share requires authorization, CSRF and the displayed shared record key"
   assert.deepEqual(await host.record(post.id), original);
 });
 
-test("manual Send recovers skipped records, serializes clicks and rechecks publication", async (t) => {
+void test("manual Send recovers skipped records, serializes clicks and rechecks publication", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1637,7 +1822,7 @@ test("manual Send recovers skipped records, serializes clicks and rechecks publi
   assert.equal(host.requests.filter((r) => r.url === CREATE_URL).length, 1);
   release.resolve(
     Response.json({
-      uri: `at://${DID}/app.bsky.feed.post/${original!.rkey}`,
+      uri: `at://${DID}/app.bsky.feed.post/${original.rkey}`,
       cid: "fixture-cid",
     }),
   );
@@ -1648,7 +1833,7 @@ test("manual Send recovers skipped records, serializes clicks and rechecks publi
   assert.deepEqual(shared?.payload, original?.payload);
 });
 
-test("definite rejection, server failures, mismatched success and account changes have safe durable outcomes", async (t) => {
+void test("definite rejection, server failures, mismatched success and account changes have safe durable outcomes", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1709,14 +1894,15 @@ test("definite rejection, server failures, mismatched success and account change
     .select("data")
     .where("plugin_id", "=", plugin.id)
     .execute();
-  for (const secret of [PASSWORD, TOKEN])
+  for (const secret of [PASSWORD, TOKEN]) {
     assert.equal(
       JSON.stringify({ rows, logs: host.logs }).includes(secret),
       false,
     );
+  }
 });
 
-test("only the active attempt finalizes; stale pending recovery reconciles after restart", async (t) => {
+void test("only the active attempt finalizes; stale pending recovery reconciles after restart", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1772,11 +1958,7 @@ test("only the active attempt finalizes; stale pending recovery reconciles after
     .where("collection", "=", "deliveries")
     .where("id", "=", post.id)
     .execute();
-  host.createReply = ({ body }) =>
-    Response.json({
-      uri: `at://${body.repo}/app.bsky.feed.post/${body.rkey}`,
-      cid: "fixture-cid",
-    });
+  host.createReply = defaultCreateReply;
   await host.route({
     user: host.admin,
     csrf: true,
@@ -1793,7 +1975,7 @@ test("only the active attempt finalizes; stale pending recovery reconciles after
   );
 });
 
-test("native recovery routes enforce permission, CSRF, methods and action validation", async (t) => {
+void test("native recovery routes enforce permission, CSRF, methods and action validation", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1815,8 +1997,7 @@ test("native recovery routes enforce permission, CSRF, methods and action valida
   const response = await host.route({ user: host.admin, csrf: true });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "private, no-store");
-  const body = (await response.json()) as { data: BlockResponse };
-  assert.equal(validateBlockResponse(body.data, {}).valid, true);
+  const body = await readBlockResponse(response);
   assert.match(JSON.stringify(body), /action_id.*send/i);
   const action = await host.route({
     user: host.admin,
@@ -1827,7 +2008,7 @@ test("native recovery routes enforce permission, CSRF, methods and action valida
   assert.deepEqual(host.requests, []);
 });
 
-test("authentication errors and untrusted session destinations never receive a repository write", async (t) => {
+void test("authentication errors and untrusted session destinations never receive a repository write", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();
@@ -1873,11 +2054,12 @@ test("authentication errors and untrusted session destinations never receive a r
     ),
     true,
   );
-  for (const secret of [PASSWORD, TOKEN])
+  for (const secret of [PASSWORD, TOKEN]) {
     assert.equal(JSON.stringify(host.logs).includes(secret), false);
+  }
 });
 
-test("a failed initial storage write leaves publication intact and reports the unrecoverable event gap", async (t) => {
+void test("a failed initial storage write leaves publication intact and reports the unrecoverable event gap", async (t) => {
   const host = await nativeHost();
   t.after(() => host.dispose());
   await host.start();

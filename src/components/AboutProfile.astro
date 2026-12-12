@@ -1,6 +1,7 @@
 ---
 import { Image } from "astro:assets";
-import { getSiteSettingsWithCacheHint, type ContentEntry } from "emdash";
+import { getSiteSettingsWithCacheHint } from "emdash";
+import type { ContentEntry } from "emdash";
 import { PortableText } from "emdash/ui";
 
 import Container from "@/components/Container.astro";
@@ -22,7 +23,9 @@ const { entry } = Astro.props;
 const { title, content } = entry.data;
 const { edit } = entry;
 const { data: settings, cacheHint } = await getSiteSettingsWithCacheHint();
-if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
+if (Astro.cache?.enabled) {
+  Astro.cache.set(cacheHint);
+}
 const social = getSocialLinks(settings.social);
 ---
 

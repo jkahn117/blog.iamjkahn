@@ -38,8 +38,9 @@ const settingsResult =
     ? null
     : await getSiteSettingsWithCacheHint();
 const settings = siteSettings ?? settingsResult?.data;
-if (settingsResult && Astro.cache?.enabled)
+if (settingsResult && Astro.cache?.enabled) {
   Astro.cache.set(settingsResult.cacheHint);
+}
 
 const siteUrl = import.meta.env.PUBLIC_SITE_URL ?? "https://blog.iamjkahn.com";
 const analyticsUrl = import.meta.env.PUBLIC_ANALYTICS_URL;
@@ -132,9 +133,9 @@ const faviconUrl = Astro.isPrerendered
     <!-- Apply the theme before first paint, then follow system changes. -->
     <script is:inline>
       (function () {
-        var root = document.documentElement;
-        var system = window.matchMedia("(prefers-color-scheme: dark)");
-        var stored;
+        const root = document.documentElement;
+        const system = window.matchMedia("(prefers-color-scheme: dark)");
+        let stored;
         try {
           stored = localStorage.getItem("theme");
         } catch {
@@ -144,8 +145,8 @@ const faviconUrl = Astro.isPrerendered
           stored === "light" || stored === "dark" ? stored : "system";
 
         function applyTheme() {
-          var preference = root.dataset.theme;
-          var dark =
+          const preference = root.dataset.theme;
+          const dark =
             preference === "dark" ||
             (preference === "system" && system.matches);
           root.classList.toggle("dark", dark);

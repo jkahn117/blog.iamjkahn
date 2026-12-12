@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { getSocialLinks, safeHttpUrl } from "../src/lib/site-settings.ts";
 
-test("settings URLs allow HTTP(S) and resolve local media paths", () => {
+void test("settings URLs allow HTTP(S) and resolve local media paths", () => {
   assert.equal(
     safeHttpUrl("https://github.com/example"),
     "https://github.com/example",
@@ -14,7 +14,7 @@ test("settings URLs allow HTTP(S) and resolve local media paths", () => {
   );
 });
 
-test("settings URLs reject executable schemes, credentials, and control characters", () => {
+void test("settings URLs reject executable schemes, credentials, and control characters", () => {
   for (const value of [
     undefined,
     {},
@@ -29,7 +29,7 @@ test("settings URLs reject executable schemes, credentials, and control characte
   }
 });
 
-test("social links omit missing or unsafe settings without restoring template values", () => {
+void test("social links omit missing or unsafe settings without restoring template values", () => {
   assert.deepEqual(
     getSocialLinks({
       github: "https://github.com/example",

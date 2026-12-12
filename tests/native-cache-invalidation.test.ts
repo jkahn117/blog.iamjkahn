@@ -10,13 +10,14 @@ import { POST as publish } from "emdash/internal/routes/api/content/_collection_
 import { POST as unpublish } from "emdash/internal/routes/api/content/_collection_/_id_/unpublish";
 
 import { AstroCache } from "../node_modules/astro/dist/core/cache/runtime/cache.js";
+import { assertResponse } from "./assert-response.ts";
 
 // Exercise the installed write endpoints with in-memory runtime handlers and
 // an injected editor identity. No database or Cloudflare purge is used here;
 // authentication and persistence are not tested.
 await test("native live writes invalidate the collection and resolved entry, draft saves do not", async () => {
-  const invalidations: string[][] = [];
-  const writes: string[] = [];
+  const invalidations: Array<Array<string>> = [];
+  const writes: Array<string> = [];
   let status = "draft";
   let liveContentChanged = false;
   const cache = new AstroCache({
@@ -27,7 +28,7 @@ await test("native live writes invalidate the collection and resolved entry, dra
     },
   });
   const emdash = {
-    async handleContentGet() {
+    async handleContentGetForWrite() {
       return {
         success: true,
         data: { item: { id: "entry-fixture", authorId: "editor", status } },
@@ -73,7 +74,7 @@ await test("native live writes invalidate the collection and resolved entry, dra
   }
 
   const draftSave = await PUT(context("PUT"));
-  assert.ok(draftSave instanceof Response);
+  assertResponse(draftSave);
   assert.equal(draftSave.status, 200);
   assert.deepEqual(invalidations, []);
 
@@ -86,7 +87,7 @@ await test("native live writes invalidate the collection and resolved entry, dra
         : action === "unpublish"
           ? unpublish(context("POST"))
           : DELETE(context("DELETE")));
-    assert.ok(response instanceof Response);
+    assertResponse(response);
     assert.equal(response.status, 200, action);
     assert.deepEqual(invalidations.at(-1), ["posts", "entry-fixture"], action);
   }

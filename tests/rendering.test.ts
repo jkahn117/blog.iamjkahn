@@ -76,7 +76,7 @@ await test(
         const images = [...article.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)];
         assert.equal(images.length, sample.images);
         for (const image of images) {
-          const url = new URL(image[1]!, origin);
+          const url = new URL(image[1], origin);
           assert.equal(url.origin, origin.origin, "sample images remain local");
           const asset = await fetch(url);
           assert.equal(asset.status, 200, image[1]);

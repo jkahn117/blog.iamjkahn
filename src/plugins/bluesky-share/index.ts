@@ -18,7 +18,7 @@ export function createPlugin() {
         await initialize(ctx);
       },
       "content:afterPublish": {
-        timeout: 35000,
+        timeout: 35_000,
         errorPolicy: "continue",
         handler: async ({ content, collection }, ctx) => {
           await afterPublish(content, collection, ctx);

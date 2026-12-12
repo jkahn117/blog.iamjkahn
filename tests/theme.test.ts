@@ -3,10 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
-import {
-  getNextThemePreference,
-  type ThemePreference,
-} from "../src/lib/theme.ts";
+import { getNextThemePreference } from "../src/lib/theme.ts";
+import type { ThemePreference } from "../src/lib/theme.ts";
 
 const layout = readFileSync(
   new URL("../src/layouts/Base.astro", import.meta.url),
@@ -40,7 +38,9 @@ function setup(stored: string | null, dark: boolean, storageBlocked = false) {
     localStorage: {
       getItem(key: string) {
         assert.equal(key, "theme");
-        if (storageBlocked) throw new Error("Storage blocked");
+        if (storageBlocked) {
+          throw new Error("Storage blocked");
+        }
         return stored;
       },
     },
@@ -59,7 +59,7 @@ function setup(stored: string | null, dark: boolean, storageBlocked = false) {
 }
 
 for (const dark of [false, true]) {
-  test(`system preference applies before paint and follows changes, dark=${dark}`, () => {
+  void test(`system preference applies before paint and follows changes, dark=${dark}`, () => {
     const theme = setup(null, dark);
     assert.equal(theme.root.dataset.theme, "system");
     assert.equal(theme.root.classList.dark, dark);
@@ -71,7 +71,7 @@ for (const dark of [false, true]) {
 }
 
 for (const preference of ["light", "dark"]) {
-  test(`saved ${preference} overrides system preference`, () => {
+  void test(`saved ${preference} overrides system preference`, () => {
     const dark = preference === "dark";
     const theme = setup(preference, !dark);
     assert.equal(theme.root.dataset.theme, preference);
@@ -82,7 +82,7 @@ for (const preference of ["light", "dark"]) {
   });
 }
 
-test("the theme control cycles System, Light, Dark, then System", () => {
+void test("the theme control cycles System, Light, Dark, then System", () => {
   let preference: ThemePreference = "system";
   for (const expected of ["light", "dark", "system"] as const) {
     preference = getNextThemePreference(preference);
@@ -90,7 +90,7 @@ test("the theme control cycles System, Light, Dark, then System", () => {
   }
 });
 
-test("selecting an override applies immediately; System resumes live updates", () => {
+void test("selecting an override applies immediately; System resumes live updates", () => {
   const theme = setup(null, false);
   theme.select("dark");
   assert.equal(theme.root.classList.dark, true);
@@ -104,7 +104,7 @@ test("selecting an override applies immediately; System resumes live updates", (
   assert.equal(theme.root.classList.dark, false);
 });
 
-test("unrecognized preferences and blocked storage fall back to the system", () => {
+void test("unrecognized preferences and blocked storage fall back to the system", () => {
   for (const theme of [setup("invalid", true), setup("light", true, true)]) {
     assert.equal(theme.root.dataset.theme, "system");
     assert.equal(theme.root.classList.dark, true);
