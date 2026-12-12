@@ -1,15 +1,9 @@
 import { bindings, defineConfig } from "cf/config";
 
-/**
- * Secret-like files were detected but not read or migrated: .env, dist/server/.dev.vars. Only `secrets.required` entries are migrated.
- * @see https://developers.cloudflare.com/workers/configuration/secrets/
- */
-
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   worker: {
     name: "iamjkahn-blog",
     compatibilityDate: "2026-11-01",
-    // compatibilityFlags: ["nodejs_compat"],
     workersDev: false,
     observability: {
       enabled: true,
@@ -19,6 +13,12 @@ export default defineConfig({
       SITE_URL: bindings.text("https://blog.iamjkahn.com"),
       PUBLIC_BLUESKY_HANDLE: bindings.text("iamjkahn.com"),
       CDN: bindings.text("cloudflare"),
+      CF_ACCESS_AUDIENCE: bindings.secret(),
+      BLUESKY_APP_PASSWORD: bindings.secret(),
+      // Let local development load the key without making it required on deploy.
+      ...(mode === "development" && {
+        EMDASH_ENCRYPTION_KEY: bindings.secret(),
+      }),
       ASSETS: bindings.assets(),
       IMAGES: bindings.images({ dev: { remote: false } }),
       DB: bindings.d1({
@@ -32,4 +32,4 @@ export default defineConfig({
       }),
     },
   },
-});
+}));

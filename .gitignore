@@ -11,7 +11,8 @@
 /dist/
 /.astro/
 
-# generated EmDash migration manifest
+# generated EmDash upgrade work order and migration manifest
+/.emdash/UPGRADE.md
 /.emdash/migrations.json
 
 # local content migration plans and receipts
@@ -38,9 +39,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 
-# wrangler
+# Cloudflare runtime state, build output, and generated types
+/.cloudflare/
 .wrangler
+
+# local Worker variables
 .*.vars
+.dev.vars.*
 .env
 .claude
 _planning_/
