@@ -25,9 +25,15 @@ Treat security exposure and irreversible data loss as launch blockers. Report ot
 - Build post URLs with `getPostPath()` in `src/lib/posts.ts`. Preserve imported `legacy_route` values independently of editable CMS slugs.
 - Public listings and anonymous article routes expose only posts with `status: "published"`. Preserve native signed draft previews. Posts with `redirect_link` link externally and have no local article page.
 
-## Formatting
+## Toolchain
 
-Use Oxfmt for all formatting, including `.astro` templates. Keep `@astrojs/compiler-rs` installed for Astro formatter support.
+Use Vite+ with the Cloudflare lint preset and Oxfmt as configured in `vite.config.ts`. Keep `@astrojs/compiler-rs` for Astro formatting. Use `cf` with `cloudflare.config.ts` for Worker builds and deployment.
+
+## Runbooks
+
+- Local CMS setup, missing content, migrations, or HTTP checks: read [`docs/agents/development.md`](docs/agents/development.md).
+- Production deployment, backups, migrations, rollback, or Access: read [`docs/agents/deployment.md`](docs/agents/deployment.md). Get explicit approval before deploying or changing production data.
+- CMS content, legacy URLs, or missing media: read [`docs/agents/content.md`](docs/agents/content.md).
 
 ## Completion gate
 
