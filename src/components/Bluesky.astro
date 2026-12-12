@@ -1,5 +1,6 @@
 ---
-import { BlueskyPost, type Post } from "@astro-community/astro-embed-bluesky";
+import { BlueskyPost } from "@astro-community/astro-embed-bluesky";
+import type { Post } from "@astro-community/astro-embed-bluesky";
 import { env } from "cloudflare:workers";
 
 import { getAgent } from "../lib/bluesky";
@@ -30,7 +31,7 @@ async function getFromBluesky(): Promise<Post | undefined> {
   );
   const { data } = await agent.getAuthorFeed({ actor, limit: 1 });
   const fresh = data.feed[0]?.post as Post | undefined;
-  console.log(`🦋 Latest post retrieved for ${actor}`);
+  Astro.logger.info(`Latest Bluesky post retrieved for ${actor}`);
 
   return fresh;
 }
@@ -41,8 +42,8 @@ try {
     cacheTime,
     ctx: Astro.locals.cfContext,
   });
-} catch (err) {
-  console.error("[🦋 Bluesky component]", err);
+} catch {
+  Astro.logger.error(`Could not retrieve the latest Bluesky post for ${actor}`);
 }
 ---
 

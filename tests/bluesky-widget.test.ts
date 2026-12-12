@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-test("Bluesky caches upstream data for one hour and requires browser revalidation", () => {
+void test("Bluesky caches upstream data for one hour and requires browser revalidation", () => {
   const source = readFileSync(
     new URL("../src/components/Bluesky.astro", import.meta.url),
     "utf8",

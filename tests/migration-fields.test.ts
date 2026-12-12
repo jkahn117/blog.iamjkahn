@@ -6,6 +6,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
+import type {
+  contentEditorPanels as migrationPanels,
+  fields as migrationFieldDefinitions,
+} from "../src/admin/migration-fields.tsx";
+
 // Compile this small admin module without starting the dev server or EmDash.
 const source = await readFile(
   new URL("../src/admin/migration-fields.tsx", import.meta.url),
@@ -24,10 +29,14 @@ const moduleUrl = `data:text/javascript,${encodeURIComponent(
     JSON.stringify(import.meta.resolve("react/jsx-runtime")),
   ),
 )}`;
-const { fields, contentEditorPanels } = (await import(
-  moduleUrl
-)) as typeof import("../src/admin/migration-fields.tsx");
-const panel = contentEditorPanels[0]!;
+const {
+  fields,
+  contentEditorPanels,
+}: {
+  fields: typeof migrationFieldDefinitions;
+  contentEditorPanels: typeof migrationPanels;
+} = await import(moduleUrl);
+const panel = contentEditorPanels[0];
 
 await test("migration details are limited to posts with migration data", () => {
   assert.deepEqual(panel.collections, ["posts"]);

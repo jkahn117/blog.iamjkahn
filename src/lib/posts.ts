@@ -21,14 +21,18 @@ export function getPostPath(post: Post): string | null {
       ? `/posts/${post.legacy_route}`
       : null;
   }
-  if (!post.slug || !/^[a-z0-9][a-z0-9-]*$/.test(post.slug)) return null;
+  if (!post.slug || !/^[a-z0-9][a-z0-9-]*$/.test(post.slug)) {
+    return null;
+  }
   const date = getPostDate(post);
   const month = String(date.getUTCMonth() + 1).padStart(2, "0");
   return `/posts/${date.getUTCFullYear()}/${month}/${post.slug}`;
 }
 
 export function toPublicPost(post: Post) {
-  if (post.status !== "published") return null;
+  if (post.status !== "published") {
+    return null;
+  }
   const path = getPostPath(post);
   let href = path;
   if (post.redirect_link) {
@@ -38,7 +42,9 @@ export function toPublicPost(post: Post) {
     }
     href = external.href;
   }
-  if (!href) return null;
+  if (!href) {
+    return null;
+  }
   return {
     title: post.title,
     excerpt: post.excerpt,
@@ -61,7 +67,7 @@ export async function getPublicPosts({ limit }: { limit?: number } = {}) {
     throw new RangeError("Post limit must be a positive safe integer.");
   }
   const { getEmDashCollection } = await import("emdash");
-  const posts: NonNullable<ReturnType<typeof toPublicPost>>[] = [];
+  const posts: Array<NonNullable<ReturnType<typeof toPublicPost>>> = [];
   const tags = new Set<string>();
   let lastModified: Date | undefined;
   let cursor: string | undefined;
@@ -72,12 +78,18 @@ export async function getPublicPosts({ limit }: { limit?: number } = {}) {
       cursor,
       orderBy: { published_at: "desc" },
     });
-    if (result.error) throw result.error;
+    if (result.error) {
+      throw result.error;
+    }
     for (const entry of result.entries) {
       const post = toPublicPost(entry.data);
-      if (post) posts.push(post);
+      if (post) {
+        posts.push(post);
+      }
     }
-    for (const tag of result.cacheHint.tags ?? []) tags.add(tag);
+    for (const tag of result.cacheHint.tags ?? []) {
+      tags.add(tag);
+    }
     const modified = result.cacheHint.lastModified;
     if (modified && (!lastModified || modified > lastModified)) {
       lastModified = modified;

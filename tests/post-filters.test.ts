@@ -11,7 +11,7 @@ const cloud = { slug: "cloud", label: "Cloud" };
 const life = { slug: "life", label: "Life" };
 const era = { slug: "era-aws", label: "AWS and serverless" };
 
-test("filter options deduplicate and sort terms from the public listing", () => {
+void test("filter options deduplicate and sort terms from the public listing", () => {
   assert.deepEqual(
     getPostFilterOptions([
       { categories: [life, cloud], eras: [era] },
@@ -23,7 +23,7 @@ test("filter options deduplicate and sort terms from the public listing", () => 
   assert.deepEqual(getPostFilterOptions([]), { categories: [], eras: [] });
 });
 
-test("filters combine category and era without changing listing order", () => {
+void test("filters combine category and era without changing listing order", () => {
   const posts = [
     { categories: ["cloud"], eras: ["era-aws"] },
     { categories: ["life", "cloud"], eras: [] },
@@ -40,7 +40,7 @@ test("filters combine category and era without changing listing order", () => {
   assert.deepEqual(filter("unknown", ""), []);
 });
 
-test("URL updates preserve unrelated parameters and fragments and clear both filters", () => {
+void test("URL updates preserve unrelated parameters and fragments and clear both filters", () => {
   const original = new URL(
     "https://example.com/posts?ref=home&category=old&category=duplicate#post-list",
   );

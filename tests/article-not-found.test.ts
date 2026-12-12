@@ -19,7 +19,14 @@ let isPreview = false;
 let entryError: Error | undefined;
 let previewId: string | undefined;
 let requestedId: string | undefined;
+const { getSeoMeta, getContentSeo } = await import("emdash");
 const cms = {
+  getSeoMeta,
+  getContentSeo,
+  getSiteSettingsWithCacheHint: async () => ({
+    data: { title: "Josh Kahn" },
+    cacheHint: {},
+  }),
   getEmDashCollection: async (
     _collection: string,
     filter: { status: string },
@@ -27,7 +34,10 @@ const cms = {
     assert.equal(filter.status, "published");
     return { entries: entry?.data.status === "published" ? [entry] : [] };
   },
-  getEmDashEntry: async (_collection: string, id: string) => {
+  getEmDashEntry: async (collection: string, id: string) => {
+    if (collection === "pages") {
+      return { entry: null, cacheHint: {} };
+    }
     requestedId = id;
     return { entry, isPreview, error: entryError, cacheHint: {} };
   },
@@ -35,27 +45,34 @@ const cms = {
     preview: previewId ? { collection: "posts", id: previewId } : undefined,
   }),
 };
-const fixtureUrl = `data:text/javascript,${encodeURIComponent("export const { getEmDashCollection, getEmDashEntry, getRequestContext } = globalThis.__articleNotFoundCms;")}`;
+const fixtureUrl = `data:text/javascript,${encodeURIComponent("export const { getSeoMeta, getContentSeo, getEmDashCollection, getEmDashEntry, getRequestContext, getSiteSettingsWithCacheHint } = globalThis.__articleNotFoundCms;")}`;
 Object.assign(globalThis, { __articleNotFoundCms: cms });
 const root = new URL("../", import.meta.url);
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier.endsWith("/fixtures/empty-portable-text.astro"))
+    if (specifier.endsWith("/fixtures/empty-portable-text.astro")) {
       return { url: specifier, shortCircuit: true };
-    if (specifier === "astro:react:opts")
+    }
+    if (specifier === "astro:react:opts") {
       return {
         url: "data:text/javascript,export default {}",
         shortCircuit: true,
       };
-    if (specifier === "emdash/ui")
+    }
+    if (specifier === "emdash/ui") {
       return {
-        url: `data:text/javascript,${encodeURIComponent(`export { default as PortableText } from ${JSON.stringify(new URL("./fixtures/empty-portable-text.astro", import.meta.url).href)};`)}`,
+        url: `data:text/javascript,${encodeURIComponent(`export { default as Image, default as PortableText } from ${JSON.stringify(new URL("./fixtures/empty-portable-text.astro", import.meta.url).href)};`)}`,
         shortCircuit: true,
       };
-    if (specifier === "emdash") return { url: fixtureUrl, shortCircuit: true };
+    }
+    if (specifier === "emdash") {
+      return { url: fixtureUrl, shortCircuit: true };
+    }
     if (specifier.startsWith("@/")) {
       let url = new URL(`src/${specifier.slice(2)}`, root);
-      if (!existsSync(url)) url = new URL(`${url.href}.ts`);
+      if (!existsSync(url)) {
+        url = new URL(`${url.href}.ts`);
+      }
       return { url: url.href, shortCircuit: true };
     }
     return nextResolve(specifier, context);
@@ -185,15 +202,20 @@ await test("unavailable article routes render the shared 404 without disclosing 
       previewId = undefined;
       entryError = undefined;
       entry = { data: post() };
-      if (scenario === "unknown" || scenario === "not-found error")
+      if (scenario === "unknown" || scenario === "not-found error") {
         entry = null;
-      if (scenario === "not-found error")
+      }
+      if (scenario === "not-found error") {
         entryError = Object.assign(new Error("missing"), {
           name: "LiveEntryNotFoundError",
         });
-      if (scenario === "draft") entry = { data: post({ status: "draft" }) };
-      if (scenario === "external link")
+      }
+      if (scenario === "draft") {
+        entry = { data: post({ status: "draft" }) };
+      }
+      if (scenario === "external link") {
         entry = { data: post({ redirect_link: "https://example.com/story" }) };
+      }
       const path =
         scenario === "wrong historical path"
           ? "/posts/2020/03/fixture-post"

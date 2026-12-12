@@ -7,9 +7,11 @@ import {
   MenuSection,
 } from "@headlessui/react";
 import clsx from "clsx";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 
-import { getNextThemePreference, type ThemePreference } from "@/lib/theme";
+import { getNextThemePreference } from "@/lib/theme";
+import type { ThemePreference } from "@/lib/theme";
 
 function CloseIcon(props: React.SVGProps<SVGSVGElement>) {
   return (
@@ -217,28 +219,36 @@ function DesktopNavigation({
   );
 }
 
-function ThemeToggle() {
-  const [preference, setPreference] = useState<ThemePreference>("system");
+function subscribeToTheme(onChange: () => void) {
+  document.addEventListener("theme-change", onChange);
+  return () => document.removeEventListener("theme-change", onChange);
+}
 
-  useEffect(() => {
-    const stored = document.documentElement.dataset.theme;
-    setPreference(stored === "light" || stored === "dark" ? stored : "system");
-  }, []);
+function getThemePreference(): ThemePreference {
+  const stored = document.documentElement.dataset.theme;
+  return stored === "light" || stored === "dark" ? stored : "system";
+}
 
-  function changeTheme(value: ThemePreference) {
-    document.documentElement.dataset.theme = value;
-    document.dispatchEvent(new Event("theme-change"));
-    setPreference(value);
-    try {
-      if (value === "system") {
-        localStorage.removeItem("theme");
-      } else {
-        localStorage.setItem("theme", value);
-      }
-    } catch {
-      // Keep the selection for this visit even when storage is unavailable.
+function changeTheme(value: ThemePreference) {
+  document.documentElement.dataset.theme = value;
+  document.dispatchEvent(new Event("theme-change"));
+  try {
+    if (value === "system") {
+      localStorage.removeItem("theme");
+    } else {
+      localStorage.setItem("theme", value);
     }
+  } catch {
+    // Keep the selection for this visit even when storage is unavailable.
   }
+}
+
+function ThemeToggle() {
+  const preference = useSyncExternalStore(
+    subscribeToTheme,
+    getThemePreference,
+    (): ThemePreference => "system",
+  );
 
   const nextPreference = getNextThemePreference(preference);
   const currentLabel = `${preference[0].toUpperCase()}${preference.slice(1)}`;
@@ -267,8 +277,8 @@ function ThemeToggle() {
 }
 
 function clamp(number: number, a: number, b: number): number {
-  let min = Math.min(a, b);
-  let max = Math.max(a, b);
+  const min = Math.min(a, b);
+  const max = Math.max(a, b);
   return Math.min(Math.max(number, min), max);
 }
 
@@ -323,8 +333,8 @@ export function Header({
   const isInitial = useRef(true);
 
   useEffect(() => {
-    let downDelay = avatarRef.current?.offsetTop ?? 0;
-    let upDelay = 64;
+    const downDelay = avatarRef.current?.offsetTop ?? 0;
+    const upDelay = 64;
 
     function setProperty(property: string, value: string) {
       document.documentElement.style.setProperty(property, value);
@@ -335,10 +345,12 @@ export function Header({
     }
 
     function updateHeaderStyles() {
-      if (!headerRef.current) return;
+      if (!headerRef.current) {
+        return;
+      }
 
-      let { top, height } = headerRef.current.getBoundingClientRect();
-      let scrollY = clamp(
+      const { top, height } = headerRef.current.getBoundingClientRect();
+      const scrollY = clamp(
         window.scrollY,
         0,
         document.body.scrollHeight - window.innerHeight,
@@ -354,7 +366,7 @@ export function Header({
         setProperty("--header-height", `${downDelay + height}px`);
         setProperty("--header-mb", `${-downDelay}px`);
       } else if (top + height < -upDelay) {
-        let offset = Math.max(height, scrollY - upDelay);
+        const offset = Math.max(height, scrollY - upDelay);
         setProperty("--header-height", `${offset}px`);
         setProperty("--header-mb", `${height - offset}px`);
       } else if (top === 0) {
@@ -374,14 +386,16 @@ export function Header({
     }
 
     function updateAvatarStyles() {
-      if (!isHomePage) return;
+      if (!isHomePage) {
+        return;
+      }
 
-      let fromScale = 1;
-      let toScale = 36 / 64;
-      let fromX = 0;
-      let toX = 2 / 16;
+      const fromScale = 1;
+      const toScale = 36 / 64;
+      const fromX = 0;
+      const toX = 2 / 16;
 
-      let scrollY = downDelay - window.scrollY;
+      const scrollY = downDelay - window.scrollY;
 
       let scale = (scrollY * (fromScale - toScale)) / downDelay + toScale;
       scale = clamp(scale, fromScale, toScale);
@@ -394,9 +408,9 @@ export function Header({
         `translate3d(${x}rem, 0, 0) scale(${scale})`,
       );
 
-      let borderScale = 1 / (toScale / scale);
-      let borderX = (-toX + x) * borderScale;
-      let borderTransform = `translate3d(${borderX}rem, 0, 0) scale(${borderScale})`;
+      const borderScale = 1 / (toScale / scale);
+      const borderX = (-toX + x) * borderScale;
+      const borderTransform = `translate3d(${borderX}rem, 0, 0) scale(${borderScale})`;
 
       setProperty("--avatar-border-transform", borderTransform);
       setProperty("--avatar-border-opacity", scale === toScale ? "1" : "0");
@@ -433,23 +447,11 @@ export function Header({
               ref={avatarRef}
               className="order-last mt-[calc(--spacing(16)-(--spacing(3)))]"
             />
-            <div
-              className="top-0 order-last -mb-3 pt-3 sm:px-8"
-              style={{
-                position:
-                  "var(--header-position)" as React.CSSProperties["position"],
-              }}
-            >
+            <div className="[position:var(--header-position)] top-0 order-last -mb-3 pt-3 sm:px-8">
               <div className="mx-auto w-full max-w-7xl lg:px-8">
                 <div className="relative px-4 sm:px-8 lg:px-12">
                   <div className="mx-auto max-w-2xl lg:max-w-5xl">
-                    <div
-                      className="top-(--avatar-top,--spacing(3)) w-full"
-                      style={{
-                        position:
-                          "var(--header-inner-position)" as React.CSSProperties["position"],
-                      }}
-                    >
+                    <div className="[position:var(--header-inner-position)] top-(--avatar-top,--spacing(3)) w-full">
                       <div className="relative">
                         <AvatarContainer
                           className="absolute top-3 left-0 origin-left transition-opacity"
@@ -475,23 +477,13 @@ export function Header({
         )}
         <div
           ref={headerRef}
-          className="top-0 z-10 h-16 pt-6"
-          style={{
-            position:
-              "var(--header-position)" as React.CSSProperties["position"],
-          }}
+          className="[position:var(--header-position)] top-0 z-10 h-16 pt-6"
         >
           <div className="sm:px-8">
             <div className="mx-auto w-full max-w-7xl lg:px-8">
               <div className="relative px-4 sm:px-8 lg:px-12">
                 <div className="mx-auto max-w-2xl lg:max-w-5xl">
-                  <div
-                    className="top-(--header-top,--spacing(6)) w-full"
-                    style={{
-                      position:
-                        "var(--header-inner-position)" as React.CSSProperties["position"],
-                    }}
-                  >
+                  <div className="[position:var(--header-inner-position)] top-(--header-top,--spacing(6)) w-full">
                     <div className="relative flex gap-4">
                       <div className="flex flex-1">
                         {!isHomePage && (

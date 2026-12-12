@@ -1,7 +1,11 @@
 /// <reference types="astro/client" />
 
-type Runtime = import("@astrojs/cloudflare").Runtime;
+import type { Runtime } from "@astrojs/cloudflare";
 
-declare namespace App {
-  interface Locals extends Runtime {}
+declare global {
+  namespace App {
+    interface Locals {
+      cfContext: Runtime["cfContext"];
+    }
+  }
 }

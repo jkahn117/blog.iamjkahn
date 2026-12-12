@@ -4,15 +4,18 @@ interface FilterTerm {
 }
 
 interface FilterablePost {
-  categories: FilterTerm[];
-  eras: FilterTerm[];
+  categories: Array<FilterTerm>;
+  eras: Array<FilterTerm>;
 }
 
-export function getPostFilterOptions(posts: FilterablePost[]) {
-  const unique = (terms: FilterTerm[]) =>
-    [...new Map(terms.map((term) => [term.slug, term])).values()].toSorted(
-      (a, b) => a.label.localeCompare(b.label),
-    );
+function unique(terms: Array<FilterTerm>): Array<FilterTerm> {
+  const bySlug = new Map(terms.map((term) => [term.slug, term]));
+  return [...bySlug.values()].toSorted((a, b) =>
+    a.label.localeCompare(b.label),
+  );
+}
+
+export function getPostFilterOptions(posts: Array<FilterablePost>) {
   return {
     categories: unique(posts.flatMap((post) => post.categories)),
     eras: unique(posts.flatMap((post) => post.eras)),
@@ -20,7 +23,7 @@ export function getPostFilterOptions(posts: FilterablePost[]) {
 }
 
 export function matchesPostFilters(
-  post: { categories: string[]; eras: string[] },
+  post: { categories: Array<string>; eras: Array<string> },
   category: string,
   era: string,
 ) {
@@ -37,7 +40,9 @@ export function setPostFilterParams(url: URL, category: string, era: string) {
     ["era", era],
   ]) {
     result.searchParams.delete(key);
-    if (value) result.searchParams.set(key, value);
+    if (value) {
+      result.searchParams.set(key, value);
+    }
   }
   return result;
 }

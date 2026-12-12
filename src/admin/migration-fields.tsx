@@ -7,7 +7,9 @@ const migrationFields = [
 ] as const;
 
 interface MigrationPanelContext {
-  entry: { data: Record<string, unknown> };
+  entry: {
+    data: Partial<Record<(typeof migrationFields)[number][0], string | null>>;
+  };
 }
 
 function hasMigrationData({ entry }: MigrationPanelContext) {
@@ -18,7 +20,9 @@ function hasMigrationData({ entry }: MigrationPanelContext) {
 }
 
 function MigrationDetails({ entry }: MigrationPanelContext) {
-  if (!hasMigrationData({ entry })) return null;
+  if (!hasMigrationData({ entry })) {
+    return null;
+  }
 
   return (
     <details className="text-sm">

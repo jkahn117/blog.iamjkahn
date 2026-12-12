@@ -1,31 +1,46 @@
 import { AppBskyEmbedExternal } from "@atproto/api";
 import { TID } from "@atproto/common-web";
-import type { PluginContext, StorageCollection } from "emdash";
+import { z } from "astro/zod";
+import type {
+  ContentHookEvent,
+  PluginContext,
+  StorageCollection,
+} from "emdash";
 
 import { featuredImageId, uploadFeaturedImage } from "./image.ts";
 import { announcement } from "./post.ts";
 
-export type Delivery = {
-  version: 1;
-  sourceId: string;
-  collection: "posts";
-  title: string;
-  publishedAt: string;
-  createdAt: string;
-  updatedAt: string;
-  attemptId: string;
-  rkey: string;
-  accountDid: string | null;
-  payload: ReturnType<typeof announcement> | null;
-  featuredImageId?: string;
-  replacesRkey?: string;
-  status: "pending" | "shared" | "skipped" | "failed" | "uncertain";
-  phase: "preparing" | "creating" | "finished";
-  code: string | null;
-  uri: string | null;
-};
+// Keep the original wire payload, including serialized blobs, for reconciliation.
+const deliverySchema = z.looseObject({
+  version: z.literal(1),
+  sourceId: z.string(),
+  collection: z.literal("posts"),
+  title: z.string(),
+  publishedAt: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  attemptId: z.string(),
+  rkey: z.string(),
+  accountDid: z.string().nullable(),
+  payload: z
+    .looseObject({
+      $type: z.literal("app.bsky.feed.post"),
+      text: z.string(),
+      createdAt: z.string(),
+      embed: z.unknown().optional(),
+    })
+    .nullable(),
+  featuredImageId: z.string().optional(),
+  replacesRkey: z.string().optional(),
+  status: z.enum(["pending", "shared", "skipped", "failed", "uncertain"]),
+  phase: z.enum(["preparing", "creating", "finished"]),
+  code: z.string().nullable(),
+  uri: z.string().nullable(),
+});
 
-type Boundary = { version: 1; enabledAt: string; historicalIds: string[] };
+export type Delivery = z.infer<typeof deliverySchema>;
+
+type Boundary = { version: 1; enabledAt: string; historicalIds: Array<string> };
 export const BOUNDARY_KEY = "state:enablement";
 export const ACCOUNT_KEY = "state:account";
 export const SESSION_URL =
@@ -34,7 +49,7 @@ export const CREATE_URL =
   "https://bsky.social/xrpc/com.atproto.repo.createRecord";
 export const GET_URL = "https://bsky.social/xrpc/com.atproto.repo.getRecord";
 // Longer than the hook deadline and all bounded network calls in one attempt.
-const ACTIVE_MS = 60000;
+const ACTIVE_MS = 60_000;
 
 export function isActive(record: Delivery): boolean {
   return (
@@ -45,18 +60,24 @@ export function isActive(record: Delivery): boolean {
 
 // JSON object key ordering is not part of an AT Protocol record's identity.
 function sameRecord(left: unknown, right: unknown): boolean {
-  if (left === right) return true;
-  if (Array.isArray(left) && Array.isArray(right))
+  if (left === right) {
+    return true;
+  }
+  if (Array.isArray(left) && Array.isArray(right)) {
     return (
       left.length === right.length &&
       left.every((value, index) => sameRecord(value, right[index]))
     );
-  if (!object(left) || !object(right)) return false;
-  const keys = Object.keys(left);
+  }
+  if (!object(left) || !object(right)) {
+    return false;
+  }
+  const entries: Array<[string, unknown]> = Object.entries(left);
+  const other = new Map<string, unknown>(Object.entries(right));
   return (
-    keys.length === Object.keys(right).length &&
-    keys.every(
-      (key) => Object.hasOwn(right, key) && sameRecord(left[key], right[key]),
+    entries.length === other.size &&
+    entries.every(
+      ([key, value]) => other.has(key) && sameRecord(value, other.get(key)),
     )
   );
 }
@@ -67,11 +88,15 @@ export async function recover(
 ): Promise<string> {
   const store = deliveries(ctx);
   const current = await store.getVersioned(sourceId);
-  if (!current)
+  if (!current) {
     return "Announcement not found. Historical posts cannot be backfilled.";
-  if (current.value.status === "shared") return "Already shared.";
-  if (isActive(current.value))
+  }
+  if (current.value.status === "shared") {
+    return "Already shared.";
+  }
+  if (isActive(current.value)) {
     return "Delivery is still active. Wait a minute before recovery.";
+  }
   const record: Delivery = {
     ...current.value,
     attemptId: crypto.randomUUID(),
@@ -82,19 +107,21 @@ export async function recover(
   // Formatting failures never reached Bluesky, so corrected source data is safe
   // to prepare now. Once a payload exists, keep it frozen for reconciliation.
   if (record.payload === null && record.accountDid === null) {
-    const source = await ctx.content!.get("posts", sourceId);
-    if (!source || source.status !== "published")
+    const source = await requireContent(ctx).get("posts", sourceId);
+    if (!source || source.status !== "published") {
       return "The source must still be published before sending.";
+    }
     try {
       record.payload = announcement({ ...source }, record.createdAt);
-      record.featuredImageId = featuredImageId({ ...source });
+      record.featuredImageId = featuredImageId(source);
     } catch {
       return "Correct the announcement's title or destination before sending.";
     }
   }
   const claim = await store.compareAndSet(sourceId, current.revision, record);
-  if (!claim.applied)
+  if (!claim.applied) {
     return "Another request claimed this announcement. Refresh its status.";
+  }
   await sendAttempt(record, claim.revision, ctx);
   return "Recovery finished. See the delivery status below.";
 }
@@ -110,33 +137,40 @@ export async function reshare(
     !current ||
     current.value.status !== "shared" ||
     current.value.rkey !== expectedRkey
-  )
+  ) {
     return "This announcement changed. Refresh before re-sharing.";
+  }
   const previous = current.value;
-  const source = await ctx.content!.get("posts", sourceId);
-  if (!source || source.status !== "published")
+  const source = await requireContent(ctx).get("posts", sourceId);
+  if (!source || source.status !== "published") {
     return "The source must still be published before re-sharing.";
+  }
   const authentication = await authenticate(ctx);
-  if ("code" in authentication)
+  if ("code" in authentication) {
     return `Cannot re-share: ${authentication.code}. The original delivery is unchanged.`;
+  }
   const { session } = authentication;
   const account = await ctx.kv.get<{ did: string }>(ACCOUNT_KEY);
-  if (account?.did !== session.did || previous.accountDid !== session.did)
+  if (account?.did !== session.did || previous.accountDid !== session.did) {
     return "The Bluesky account changed. The original delivery is unchanged.";
+  }
   try {
     const { response, remote } = await lookupRecord(
       ctx,
       session,
       previous.rkey,
     );
-    if (response.ok)
+    if (response.ok) {
       return "The previous Bluesky post still exists. Delete it before re-sharing.";
+    }
     if (
       response.status !== 400 ||
       !object(remote) ||
+      !("error" in remote) ||
       remote.error !== "RecordNotFound"
-    )
+    ) {
       return "Could not confirm deletion. The original delivery is unchanged.";
+    }
   } catch {
     return "Could not confirm deletion. The original delivery is unchanged.";
   }
@@ -146,11 +180,12 @@ export async function reshare(
   let imageId: string | undefined;
   try {
     payload = announcement({ ...source }, now);
-    imageId = featuredImageId({ ...source });
+    imageId = featuredImageId(source);
     if (imageId) {
       const thumb = await uploadFeaturedImage(imageId, session.accessJwt, ctx);
-      if (!AppBskyEmbedExternal.isMain(payload.embed))
+      if (!AppBskyEmbedExternal.isMain(payload.embed)) {
         throw new Error("INVALID_EMBED");
+      }
       payload.embed.external.thumb = thumb;
     }
   } catch {
@@ -176,14 +211,51 @@ export async function reshare(
   // Claim only after deletion and preparation succeed. The revision and the
   // displayed key fence overlapping clicks, including replays after completion.
   const claim = await store.compareAndSet(sourceId, current.revision, record);
-  if (!claim.applied)
+  if (!claim.applied) {
     return "Another request changed this announcement. Refresh its status.";
+  }
   await sendAttempt(record, claim.revision, ctx, session);
   return "Re-share finished. See the delivery status below.";
 }
 
-export function deliveries(ctx: PluginContext): StorageCollection<Delivery> {
-  return ctx.storage.deliveries as StorageCollection<Delivery>;
+export function readDelivery(value: unknown): Delivery {
+  const result = deliverySchema.safeParse(value);
+  if (!result.success) {
+    throw new Error("INVALID_DELIVERY");
+  }
+  return result.data;
+}
+
+type DeliveryStore = Pick<
+  StorageCollection<Delivery>,
+  "getVersioned" | "query" | "compareAndSet"
+> & {
+  updateIf(
+    ...args: Parameters<StorageCollection<Delivery>["updateIf"]>
+  ): Promise<{ applied: boolean }>;
+};
+
+export function deliveries(ctx: PluginContext): DeliveryStore {
+  const store = ctx.storage.deliveries;
+  return {
+    async getVersioned(id) {
+      const entry = await store.getVersioned(id);
+      return entry && { ...entry, value: readDelivery(entry.value) };
+    },
+    async query(options) {
+      const page = await store.query(options);
+      return {
+        ...page,
+        items: page.items.map(({ id, data }) => ({
+          id,
+          data: readDelivery(data),
+        })),
+      };
+    },
+    compareAndSet: (id, expectedRevision, data) =>
+      store.compareAndSet(id, expectedRevision, data),
+    updateIf: (id, args) => store.updateIf(id, args),
+  };
 }
 
 /** Native publication preserves publishedAt across unpublish and ordinary republish.
@@ -191,15 +263,21 @@ export function deliveries(ctx: PluginContext): StorageCollection<Delivery> {
  * An incomplete initialization enables nothing. Reactivation never moves the boundary.
  */
 export async function initialize(ctx: PluginContext): Promise<void> {
-  if (await ctx.kv.get(BOUNDARY_KEY)) return;
+  if (await ctx.kv.get(BOUNDARY_KEY)) {
+    return;
+  }
   const enabledAt = new Date().toISOString();
-  const historicalIds: string[] = [];
+  const historicalIds: Array<string> = [];
   let cursor: string | undefined;
   do {
-    const page = await ctx.content!.list("posts", { limit: 100, cursor });
+    const page = await requireContent(ctx).list("posts", {
+      limit: 100,
+      cursor,
+    });
     for (const item of page.items) {
-      if (item.publishedAt || item.status === "published")
+      if (item.publishedAt || item.status === "published") {
         historicalIds.push(item.id);
+      }
     }
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
@@ -210,9 +288,28 @@ export async function initialize(ctx: PluginContext): Promise<void> {
   } satisfies Boundary);
 }
 
-function object(value: unknown): value is Record<string, unknown> {
+function object(value: unknown): value is object {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+function requireContent(ctx: PluginContext) {
+  if (!ctx.content) {
+    throw new Error("CONTENT_UNAVAILABLE");
+  }
+  return ctx.content;
+}
+
+function requireHttp(ctx: PluginContext) {
+  if (!ctx.http) {
+    throw new Error("HTTP_UNAVAILABLE");
+  }
+  return ctx.http;
+}
+
+type RpcHeaders = {
+  "Content-Type": "application/json";
+  Authorization?: string;
+};
 
 async function rpc(
   ctx: PluginContext,
@@ -220,20 +317,23 @@ async function rpc(
   body: unknown,
   accessJwt?: string,
 ): Promise<Response> {
-  return ctx.http!.fetch(url, {
+  const headers: RpcHeaders = {
+    "Content-Type": "application/json",
+  };
+  if (accessJwt) {
+    headers.Authorization = `Bearer ${accessJwt}`;
+  }
+  return requireHttp(ctx).fetch(url, {
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(8000),
-    headers: {
-      "Content-Type": "application/json",
-      ...(accessJwt ? { Authorization: `Bearer ${accessJwt}` } : {}),
-    },
+    headers,
     body: JSON.stringify(body),
   });
 }
 
 export async function afterPublish(
-  content: Record<string, unknown>,
+  content: ContentHookEvent["content"],
   collection: string,
   ctx: PluginContext,
 ): Promise<void> {
@@ -241,8 +341,9 @@ export async function afterPublish(
     collection !== "posts" ||
     content.status !== "published" ||
     typeof content.id !== "string"
-  )
+  ) {
     return;
+  }
   try {
     const boundary = await ctx.kv.get<Boundary>(BOUNDARY_KEY);
     // No backfill: use actual publication history, not a migrated draft's legacy date.
@@ -252,9 +353,10 @@ export async function afterPublish(
       typeof content.publishedAt !== "string" ||
       !Number.isFinite(Date.parse(content.publishedAt)) ||
       Date.parse(content.publishedAt) < Date.parse(boundary.enabledAt)
-    )
+    ) {
       return;
-    await deliverInitial(content, ctx);
+    }
+    await deliverInitial(content, content.id, content.publishedAt, ctx);
   } catch {
     // Neither storage failures nor a lost hook are transactional with publication.
     // Never log exception text: host/network errors may contain credentials.
@@ -265,10 +367,11 @@ export async function afterPublish(
 }
 
 async function deliverInitial(
-  content: Record<string, unknown>,
+  content: ContentHookEvent["content"],
+  sourceId: string,
+  publishedAt: string,
   ctx: PluginContext,
 ): Promise<void> {
-  const sourceId = content.id as string;
   const now = new Date().toISOString();
   const store = deliveries(ctx);
   let record: Delivery = {
@@ -276,10 +379,12 @@ async function deliverInitial(
     sourceId,
     collection: "posts",
     title:
-      object(content.data) && typeof content.data.title === "string"
+      object(content.data) &&
+      "title" in content.data &&
+      typeof content.data.title === "string"
         ? content.data.title.slice(0, 300)
         : "Untitled post",
-    publishedAt: content.publishedAt as string,
+    publishedAt,
     createdAt: now,
     updatedAt: now,
     attemptId: crypto.randomUUID(),
@@ -305,7 +410,9 @@ async function deliverInitial(
   }
   // This absence-only CAS is the initial claim. No existing state is retryable here.
   const claim = await store.compareAndSet(sourceId, null, record);
-  if (!claim.applied || record.status !== "pending") return;
+  if (!claim.applied || record.status !== "pending") {
+    return;
+  }
   await sendAttempt(record, claim.revision, ctx);
 }
 
@@ -344,35 +451,28 @@ async function authenticate(ctx: PluginContext): Promise<Authentication> {
     return { status: "skipped", code: "credentials_unavailable" };
   }
 
-  let session: unknown;
   try {
     const response = await rpc(ctx, SESSION_URL, { identifier, password });
     if (!response.ok) {
       return { status: "failed", code: "authentication_rejected" };
     }
-    session = await response.json();
+    const session: unknown = await response.json();
     if (
       !object(session) ||
+      !("did" in session) ||
       typeof session.did !== "string" ||
       !/^did:(plc:[a-z2-7]{24}|web:[a-zA-Z0-9._:%-]+)$/.test(session.did) ||
+      !("accessJwt" in session) ||
       typeof session.accessJwt !== "string" ||
       !session.accessJwt ||
       /[\r\n]/.test(session.accessJwt)
     ) {
       return { status: "failed", code: "invalid_session" };
     }
+    return { session: { did: session.did, accessJwt: session.accessJwt } };
   } catch {
     return { status: "failed", code: "authentication_unavailable" };
   }
-  // Narrow again across the asynchronous boundary without retaining credentials in state.
-  if (
-    !object(session) ||
-    typeof session.did !== "string" ||
-    typeof session.accessJwt !== "string"
-  )
-    return { status: "failed", code: "invalid_session" };
-
-  return { session: { did: session.did, accessJwt: session.accessJwt } };
 }
 
 async function lookupRecord(
@@ -386,7 +486,7 @@ async function lookupRecord(
     collection: "app.bsky.feed.post",
     rkey,
   }).toString();
-  const response = await ctx.http!.fetch(url.href, {
+  const response = await requireHttp(ctx).fetch(url.href, {
     method: "GET",
     redirect: "error",
     signal: AbortSignal.timeout(8000),
@@ -424,8 +524,9 @@ async function sendAttempt(
         updatedAt: new Date().toISOString(),
       },
     });
-    if (!result.applied)
+    if (!result.applied) {
       ctx.log.error("Bluesky delivery finalization lost its claim.");
+    }
   };
 
   if (!record.payload) {
@@ -464,11 +565,15 @@ async function sendAttempt(
         unresolved = false;
         if (
           object(remote) &&
+          "uri" in remote &&
           remote.uri === expectedUri &&
+          "value" in remote &&
           sameRecord(remote.value, record.payload)
-        )
+        ) {
           await finish("shared", null, expectedUri);
-        else await finish("failed", "remote_record_conflict");
+        } else {
+          await finish("failed", "remote_record_conflict");
+        }
         return;
       }
       // Only the PDS's explicit RecordNotFound establishes absence. Never infer
@@ -476,6 +581,7 @@ async function sendAttempt(
       if (
         response.status !== 400 ||
         !object(remote) ||
+        !("error" in remote) ||
         remote.error !== "RecordNotFound"
       ) {
         await finish("uncertain", "reconciliation_unavailable");
@@ -487,7 +593,7 @@ async function sendAttempt(
       return;
     }
   }
-  const source = await ctx.content!.get("posts", sourceId);
+  const source = await requireContent(ctx).get("posts", sourceId);
   if (!source || source.status !== "published") {
     await finish("skipped", "source_not_published");
     return;
@@ -501,15 +607,21 @@ async function sendAttempt(
         session.accessJwt,
         ctx,
       );
-      if (!AppBskyEmbedExternal.isMain(record.payload.embed))
+      const { embed } = record.payload;
+      if (
+        !AppBskyEmbedExternal.isMain(embed) ||
+        !("external" in embed) ||
+        !object(embed.external)
+      ) {
         throw new Error("INVALID_EMBED");
+      }
       record = {
         ...record,
         payload: {
           ...record.payload,
           embed: {
-            ...record.payload.embed,
-            external: { ...record.payload.embed.external, thumb },
+            ...embed,
+            external: { ...embed.external, thumb },
           },
         },
       };
@@ -525,7 +637,9 @@ async function sendAttempt(
     updatedAt: new Date().toISOString(),
   };
   const prepared = await store.compareAndSet(sourceId, revision, record);
-  if (!prepared.applied) return;
+  if (!prepared.applied) {
+    return;
+  }
   // Identity and payload are durable before the write. createRecord uses MST
   // add, not put/update: an occupied key is rejected rather than overwritten.
   // Reuse that key even after confirmed absence; a late old create is still safe.
@@ -563,6 +677,7 @@ async function sendAttempt(
       const definite =
         [400, 401, 403].includes(response.status) &&
         object(error) &&
+        "error" in error &&
         typeof error.error === "string" &&
         rejected.includes(error.error);
       await finish(
@@ -574,7 +689,9 @@ async function sendAttempt(
     const result: unknown = await response.json();
     if (
       !object(result) ||
+      !("uri" in result) ||
       result.uri !== expectedUri ||
+      !("cid" in result) ||
       typeof result.cid !== "string" ||
       !result.cid
     ) {

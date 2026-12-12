@@ -19,7 +19,9 @@ const emptyImage = new URL(
 ).href;
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === emptyImage) return { url: specifier, shortCircuit: true };
+    if (specifier === emptyImage) {
+      return { url: specifier, shortCircuit: true };
+    }
     if (specifier === "emdash/ui") {
       return {
         url: `data:text/javascript,${encodeURIComponent(`export { default as Image } from ${JSON.stringify(emptyImage)};`)}`,
@@ -35,7 +37,9 @@ const hooks = registerHooks({
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
-    if (!url.endsWith(".astro")) return nextLoad(url, context);
+    if (!url.endsWith(".astro")) {
+      return nextLoad(url, context);
+    }
     const source =
       url === emptyImage ? "<slot />" : readFileSync(new URL(url), "utf8");
     const { code } = transform(source, {
@@ -120,11 +124,11 @@ await test("detail layout puts category after the date and topic badges below th
   assert.ok(badges.indexOf("AWS") < badges.indexOf("GraphQL"));
   assert.doesNotMatch(badges, /AWS and serverless|<a\b/);
   assert.match(
-    footer.replace(/\s+/g, " "),
+    footer.replaceAll(/\s+/g, " "),
     /From the archives tour: the AWS and serverless era\./,
   );
   assert.match(
-    footer.replace(/\s+/g, " "),
+    footer.replaceAll(/\s+/g, " "),
     /An era groups posts by when I wrote them, not what they're about\./,
   );
 });
@@ -156,7 +160,7 @@ await test("detail layout handles missing, topic-only, and era-only terms", asyn
       assert.doesNotMatch(html, /From the archives tour:/);
     } else {
       assert.match(
-        html.replace(/\s+/g, " "),
+        html.replaceAll(/\s+/g, " "),
         /From the archives tour: the Web and mobile notebooks era\./,
       );
       assert.doesNotMatch(html, /aria-label="Topics"/);

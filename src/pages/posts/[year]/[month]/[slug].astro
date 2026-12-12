@@ -17,7 +17,9 @@ const { entries, error: routeError } = await getEmDashCollection("posts", {
   where: { legacy_route: `${year}/${month}/${slug}` },
   limit: 1,
 });
-if (routeError) throw routeError;
+if (routeError) {
+  throw routeError;
+}
 const preview = getRequestContext()?.preview;
 const id =
   preview?.collection === "posts"
@@ -30,7 +32,9 @@ const {
   isPreview,
   cacheHint,
 } = await getEmDashEntry("posts", id);
-if (error && error.name !== "LiveEntryNotFoundError") throw error;
+if (error && error.name !== "LiveEntryNotFoundError") {
+  throw error;
+}
 const notFound =
   !year ||
   !month ||

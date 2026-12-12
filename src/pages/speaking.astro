@@ -16,8 +16,9 @@ import Base from "@/layouts/Base.astro";
 import { speakingGroups, getSpeakingTalks } from "@/lib/speaking";
 
 const result = await getEmDashEntry("pages", "speaking");
-if (result.error && result.error.name !== "LiveEntryNotFoundError")
+if (result.error && result.error.name !== "LiveEntryNotFoundError") {
   throw result.error;
+}
 const page =
   result.entry?.data.slug === "speaking" &&
   (result.isPreview || result.entry.data.status === "published")
@@ -30,14 +31,18 @@ const { talks, isPreview, cacheHints } = page
       isPreview: false,
       cacheHints: [],
     };
-if (!page) Astro.response.status = 404;
+if (!page) {
+  Astro.response.status = 404;
+}
 if (!page || result.isPreview || isPreview) {
   Astro.response.headers.set("Cache-Control", "private, no-store");
   Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow");
   Astro.response.headers.set("Referrer-Policy", "no-referrer");
 } else if (Astro.cache?.enabled) {
   Astro.cache.set(result.cacheHint);
-  for (const hint of cacheHints) Astro.cache.set(hint);
+  for (const hint of cacheHints) {
+    Astro.cache.set(hint);
+  }
 }
 ---
 

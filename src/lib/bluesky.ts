@@ -7,7 +7,9 @@ export async function getAgent(
   handle: string,
   password: string,
 ): Promise<Agent> {
-  if (agent) return agent;
+  if (agent) {
+    return agent;
+  }
 
   const session = new CredentialSession(new URL("https://bsky.social"));
   await session.login({ identifier: handle, password });

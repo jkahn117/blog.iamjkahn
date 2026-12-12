@@ -7,16 +7,24 @@ type HistoryState = { unresolved: boolean; cursor?: string };
 type Interaction = HistoryState & { sourceId?: string; reshareRkey?: string };
 
 function interaction(input: unknown): Interaction | null {
-  if (!input || typeof input !== "object" || !("type" in input)) return null;
-  if (input.type === "page_load" && "page" in input && input.page === "/status")
+  if (!input || typeof input !== "object" || !("type" in input)) {
+    return null;
+  }
+  if (
+    input.type === "page_load" &&
+    "page" in input &&
+    input.page === "/status"
+  ) {
     return { unresolved: false };
+  }
   if (
     input.type !== "block_action" ||
     !("action_id" in input) ||
     !["send", "history", "reshare"].includes(String(input.action_id)) ||
     !("value" in input)
-  )
+  ) {
     return null;
+  }
   // Retain the existing source-ID-only recovery interaction.
   const value =
     typeof input.value === "string"
@@ -27,31 +35,37 @@ function interaction(input: unknown): Interaction | null {
     typeof value !== "object" ||
     !("unresolved" in value) ||
     typeof value.unresolved !== "boolean"
-  )
+  ) {
     return null;
+  }
   const cursor = "cursor" in value ? value.cursor : undefined;
   if (
     cursor !== undefined &&
     (typeof cursor !== "string" || !cursor || cursor.length > 4096)
-  )
+  ) {
     return null;
+  }
   const state: HistoryState = { unresolved: value.unresolved, cursor };
-  if (input.action_id === "history") return state;
+  if (input.action_id === "history") {
+    return state;
+  }
   if (
     !("sourceId" in value) ||
     typeof value.sourceId !== "string" ||
     !value.sourceId ||
     value.sourceId.length > 200
-  )
+  ) {
     return null;
+  }
   if (input.action_id === "reshare") {
     if (
       !("rkey" in value) ||
       typeof value.rkey !== "string" ||
       !value.rkey ||
       value.rkey.length > 200
-    )
+    ) {
       return null;
+    }
     return { ...state, sourceId: value.sourceId, reshareRkey: value.rkey };
   }
   return { ...state, sourceId: value.sourceId };
@@ -94,21 +108,20 @@ export const admin: PluginRoute = {
       unresolved: parsed.unresolved,
       cursor: parsed.cursor,
     };
-    const page = await deliveries(ctx).query({
-      ...(state.unresolved
-        ? {
-            where: {
-              status: { in: ["pending", "skipped", "failed", "uncertain"] },
-            },
-          }
-        : {}),
+    const store = deliveries(ctx);
+    const query: NonNullable<Parameters<typeof store.query>[0]> = {
       // Native storage adds the record ID as a stable tie-breaker.
       orderBy: { createdAt: "desc" },
       limit: 25,
       cursor: state.cursor,
-    });
-    return {
-      ...(message ? { toast: { type: "info" as const, message } } : {}),
+    };
+    if (state.unresolved) {
+      query.where = {
+        status: { in: ["pending", "skipped", "failed", "uncertain"] },
+      };
+    }
+    const page = await store.query(query);
+    const response: BlockResponse = {
       blocks: [
         { type: "header", text: "Bluesky announcements" },
         {
@@ -243,5 +256,9 @@ export const admin: PluginRoute = {
         },
       ],
     };
+    if (message) {
+      response.toast = { type: "info", message };
+    }
+    return response;
   },
 };
