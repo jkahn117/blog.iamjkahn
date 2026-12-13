@@ -21,6 +21,10 @@ export default defineConfig(({ mode }) => ({
       }),
       ASSETS: bindings.assets(),
       IMAGES: bindings.images({ dev: { remote: false } }),
+      SESSION: bindings.kv({
+        id: "88b2b38fbfb1435c8ef5240c35e8db84",
+        dev: { remote: false },
+      }),
       DB: bindings.d1({
         id: "1f4a3f2d-602d-4816-bc60-add015ddc7f4",
         name: "iamjkahn-cms",
