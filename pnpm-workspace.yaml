@@ -2,3 +2,7 @@ allowBuilds:
   esbuild: true
   sharp: true
   workerd: true
+
+overrides:
+  "@tailwindcss/typography@0.5.20>postcss-selector-parser": 6.1.5
+  "miniflare@5.20261104.0-beta>ws": 8.23.2
