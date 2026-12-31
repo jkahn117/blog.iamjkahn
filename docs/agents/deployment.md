@@ -8,9 +8,9 @@ Scope `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` to steps that need Clou
 
 The production Worker checks core migrations. If migrations are pending, requests that initialize the CMS return HTTP 503 instead of applying them. Do not set `EMDASH_MIGRATIONS_MODE` in the build environment or Worker bindings. The build fixes the production policy to `check` and allows migrations only in the disposable prerender database.
 
-1. Read the generated `.emdash/UPGRADE.md` work order. The 1.7.1 upgrade adds `098_user_last_login`, `099_editorial_comments`, and `100_options_prefix_index`.
+1. Read the generated `.emdash/UPGRADE.md` work order. The upgrade from 1.7.1 to 1.8.0 adds `101_verify_setup_owner_email` and `102_comments_content_order_index`.
 2. Build once in a clean release workspace with no local secret files. Use the public build variables from `.github/workflows/deploy.yml`. Keep `.cloudflare/output/v1/` and `.emdash/migrations.json` together. Run `pnpm run deploy --dry-run --no-provision` before making database changes.
-3. Set the intended Cloudflare account ID and a token with D1 access. Read the `DB` binding's UUID from the Worker output because the EmDash CLI does not read `cloudflare.config.ts`. Inspect the account, database, and pending migration names with the read-only status command:
+3. Set the intended Cloudflare account ID and a token with D1 access. Read the `DB` binding's UUID from the Worker output to target the same database as the release artifact. Inspect the account, database, and pending migration names with the read-only status command:
 
    ```sh
    D1_DATABASE_ID=$(node -p 'require("./.cloudflare/output/v1/workers/default/worker.config.json").env.DB.id')
