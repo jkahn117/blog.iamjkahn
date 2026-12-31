@@ -45,7 +45,11 @@ jobs:
           PUBLIC_BLUESKY_HANDLE: iamjkahn.com
 
       - name: Validate prebuilt Worker
-        run: pnpm run deploy --dry-run --no-provision
+        run: |
+          # The dry run accepts KV bindings without IDs, but --no-provision deployments do not.
+          jq -e '.env.SESSION | .type == "kv" and (.id // "" | test("^[0-9a-f]{32}$"))' \
+            .cloudflare/output/v1/workers/default/worker.config.json
+          pnpm run deploy --dry-run --no-provision
 
       - name: Preflight production migrations
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
