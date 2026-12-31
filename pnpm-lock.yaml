@@ -175,8 +175,8 @@ importers:
   .:
     dependencies:
       '@astro-community/astro-embed-bluesky':
-        specifier: ^0.1.6
-        version: 0.1.6
+        specifier: ^0.2.4
+        version: 0.2.4(typescript@5.9.3)
       '@astrojs/cloudflare':
         specifier: 15.0.1
         version: 15.0.1(@types/node@25.9.13)(astro@7.5.4(@types/node@25.9.13)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(workerd@1.20261217.1)(yaml@2.9.1)
@@ -268,8 +268,8 @@ importers:
 
 packages:
 
-  '@astro-community/astro-embed-bluesky@0.1.6':
-    resolution: {integrity: sha512-3y6Y3cRelLnR9AYMItmEAjcr83KAEa6WvsxQ1eHq1cPBzICXknuzphaZlmQZ+QG5NTtmEJD+2lQWrFba/BfM1A==}
+  '@astro-community/astro-embed-bluesky@0.2.4':
+    resolution: {integrity: sha512-tbO6CrWve6jqQgDZYofgA+5TTD+L0uRzUIemTAN8YrViMLmBc+0a+wzQrhEXqwy2GE5zNSk4oqK2jmmbxZ93rw==}
 
   '@astrojs/cloudflare@15.0.1':
     resolution: {integrity: sha512-epQv1jj9YeVsTgz2QT85nIRp3KhROD9yvKUk9dp0Nt9S56K+6LEO0eRB3hH/SdhS/crZ7IrSDQUUiScCChc0Cw==}
@@ -466,6 +466,19 @@ packages:
     peerDependencies:
       '@atcute/lexicons': ^2.0.0
 
+  '@atcute/atproto@5.0.1':
+    resolution: {integrity: sha512-Vmn6qofASb/x/EtrgFa6ZjhNaptKBwUZ5ZnpgvVOfNo2o/UPhYdoPtR6zQP92N4T5GPDCMGGxqqj/o+MasjZIQ==}
+    peerDependencies:
+      '@atcute/lexicons': ^3.0.0
+
+  '@atcute/bluesky-richtext-segmenter@3.0.3':
+    resolution: {integrity: sha512-5lIHFDBaPfvs4zrR5FQOIfwlF2RY6AuT6nMExhzGtODmZSA2MvQvQ4L40cN+Pxpnm5SvRfPumTF8nihvYj1+uQ==}
+
+  '@atcute/bluesky@5.0.4':
+    resolution: {integrity: sha512-2bQLtsTFsIp0tBLgQBDX6X+azFSJQ1hkAbYhzGcO2l7DNRqFvUcg/Nex3Lp86hthS0uymzVhOCo7VaRVBGZwWA==}
+    peerDependencies:
+      '@atcute/lexicons': ^3.0.0
+
   '@atcute/car@6.1.1':
     resolution: {integrity: sha512-M1r0L7tOiUgnUVz23BJIvd3G0I/alK7Ur/ORF4ZHynEG9bMwadGvcSArzYlPWkLYA+17AjCQS/bO2PNzJ2yY1A==}
     peerDependencies:
@@ -485,6 +498,11 @@ packages:
     peerDependencies:
       '@atcute/lexicons': ^2.0.0
 
+  '@atcute/client@6.0.0':
+    resolution: {integrity: sha512-kMOvnYnfxT1AapQSdCw+qzxRk9JcVJ6yKVQa0gL6fpxd/WVklByvvJqx3JWw8KEBh7L51jCXMa239D8CP+tHVw==}
+    peerDependencies:
+      '@atcute/lexicons': ^3.0.0
+
   '@atcute/crypto@2.4.4':
     resolution: {integrity: sha512-Yc7lXz4ndDjbs+/WrKeGS+sVEr+sx8xi5zSVInKNl0FAEY6KbvcT+bjaU9A3erUVviFp9yEcu/1aSg/f+GPpBg==}
 
@@ -499,8 +517,16 @@ packages:
     peerDependencies:
       '@atcute/lexicons': ^2.0.0
 
+  '@atcute/identity@3.0.2':
+    resolution: {integrity: sha512-5b+ZSiZd8FK9bbZPGFeYU9Zn2x+9lEZvhrI5M3A5FIZnhtDjyIp/fa8az5M1A1aQC4hk4usmdbQ//EiWiqQ+gg==}
+    peerDependencies:
+      '@atcute/lexicons': ^3.0.0
+
   '@atcute/lexicons@2.1.1':
     resolution: {integrity: sha512-kHyqUW8g/Fq9LTctGh0TVBx0AmtecV6VSrRprrSbqKqHe9q8C6y+YPL3EMNq2l93XA1iDHkkvYwLdTcKL/lNbA==}
+
+  '@atcute/lexicons@3.0.2':
+    resolution: {integrity: sha512-1XVdGQOko3XlfbV51NhV54z08E3F2nY2HCdVFFWMrnRoa0P9jUvplV4RGciqdAVXbrrIYQIDdk+atoDjyDxWYg==}
 
   '@atcute/mst@1.1.1':
     resolution: {integrity: sha512-QWoW69Pg5RWrc0B98Cp5K4UjeXI+2vzBrWmoBUW4nSR51LsamOnG9HsWovcOoCRhnj1ZYAMlnAc5Eh8+gJFoSA==}
@@ -522,17 +548,20 @@ packages:
   '@atcute/uint8array@1.2.1':
     resolution: {integrity: sha512-qsDY5lKIutT5FJeVOD3Au0OxqRJjEd5UKm4z7zM0kMQFX4vMKfBIEmBMDAEUpwZXlpxkvGhVZ1PEu67BG9o8cw==}
 
+  '@atcute/uint8array@1.2.2':
+    resolution: {integrity: sha512-7cHc1hdcTdaPjdgB5B2R3pNPjIBx3PFG/jMnba7ZT1LuWnpVrJ3J3dEHXi2teHQKe6KQp3fqd5ACV040Vhnwrg==}
+
   '@atcute/util-fetch@2.1.0':
     resolution: {integrity: sha512-zn1+4iHoIo7E5XLSCBkPYUd0IwE/tgdLdbqqLrxZrC3e9lB8vpA+v3TryivD+cB6mO4kSJXjCQoaAs0/cbwtyA==}
 
   '@atcute/util-text@1.3.4':
     resolution: {integrity: sha512-u2UAM7iSM09sQaSG9jtxWFSPgB8boVj50/BoyMvYnhVgGBu+nXIuAcdDUQCsZA44YZgTPPhN/b86JX+jH7SPzQ==}
 
+  '@atcute/util-text@1.3.5':
+    resolution: {integrity: sha512-FomXB8I4MqWCOiQTzn3ITuuhwl+ZhZZOm14VJAevSAvnkswwlo0w1jHCrDCQpMRlEvuJ4y/LBikLxj8mdalABg==}
+
   '@atcute/varint@2.0.2':
     resolution: {integrity: sha512-/+hS1juMgnmf6eL6lICUkTw7wcGTo3I+Q0L1PI521mUz77rGSC6nXAUNKtvm2wYJpuWdEGq+GILGoYkOArn0TQ==}
-
-  '@atproto/api@0.13.35':
-    resolution: {integrity: sha512-vsEfBj0C333TLjDppvTdTE0IdKlXuljKSveAeI4PPx/l6eUKNnDTsYxvILtXUVzwUlTDmSRqy5O4Ryh78n1b7g==}
 
   '@atproto/api@0.18.21':
     resolution: {integrity: sha512-s35MIJerGT/pKe2xJtKKswqlIr/ola2r2iURBKBL0Mk1OKe6jP4YvTMh1N2d2PEANFzNNTbKoDaLfJPo2Uvc/w==}
@@ -546,23 +575,14 @@ packages:
   '@atproto/lex-json@0.0.16':
     resolution: {integrity: sha512-IgLgQ0krshVlrIYZ+heTBDbCnM3LmAgWvsaYn5MxvKA3LcBot3PG3ptdO8VOweVZ+WgCLuo39cz9EbUmIbqdtg==}
 
-  '@atproto/lexicon@0.4.14':
-    resolution: {integrity: sha512-jiKpmH1QER3Gvc7JVY5brwrfo+etFoe57tKPQX/SmPwjvUsFnJAow5xLIryuBaJgFAhnTZViXKs41t//pahGHQ==}
-
   '@atproto/lexicon@0.6.2':
     resolution: {integrity: sha512-p3Ly6hinVZW0ETuAXZMeUGwuMm3g8HvQMQ41yyEE6AL0hAkfeKFaZKos6BdBrr6CjkpbrDZqE8M+5+QOceysMw==}
-
-  '@atproto/syntax@0.3.4':
-    resolution: {integrity: sha512-8CNmi5DipOLaVeSMPggMe7FCksVag0aO6XZy9WflbduTKM4dFZVCs4686UeMLfGRXX+X966XgwECHoLYrovMMg==}
 
   '@atproto/syntax@0.4.3':
     resolution: {integrity: sha512-YoZUz40YAJr5nPwvCDWgodEOlt5IftZqPJvA0JDWjuZKD8yXddTwSzXSaKQAzGOpuM+/A3uXRtPzJJqlScc+iA==}
 
   '@atproto/syntax@0.5.4':
     resolution: {integrity: sha512-9XJOpMAgsGFxMEIp8nJ8AIWv+krrY1xQMj+wULbbXhQztQV+9aZ0TbG9Jtn3Op2or8Kr6OqyWR4ga9Z189kKDw==}
-
-  '@atproto/xrpc@0.6.12':
-    resolution: {integrity: sha512-Ut3iISNLujlmY9Gu8sNU+SPDJDvqlVzWddU8qUr0Yae5oD4SguaUFjjhireMGhQ3M5E0KljQgDbTmnBo1kIZ3w==}
 
   '@atproto/xrpc@0.7.7':
     resolution: {integrity: sha512-K1ZyO/BU8JNtXX5dmPp7b5UrkLMMqpsIa/Lrj5D3Su+j1Xwq1m6QJ2XJ1AgjEjkI1v4Muzm7klianLE6XGxtmA==}
@@ -4867,6 +4887,14 @@ packages:
       typescript:
         optional: true
 
+  valibot@1.6.0:
+    resolution: {integrity: sha512-r8Cpu38zehdfONp8KbtWDDAFR3S3sklmSm0hAn61yC5WUKJvMr4LTds+c3kQqkjw4bKliHlo29doqZk0mbiTXQ==}
+    peerDependencies:
+      typescript: '>=5'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
   vary@1.1.2:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
@@ -5111,9 +5139,15 @@ packages:
 
 snapshots:
 
-  '@astro-community/astro-embed-bluesky@0.1.6':
+  '@astro-community/astro-embed-bluesky@0.2.4(typescript@5.9.3)':
     dependencies:
-      '@atproto/api': 0.13.35
+      '@atcute/atproto': 5.0.1(@atcute/lexicons@3.0.2)
+      '@atcute/bluesky': 5.0.4(@atcute/lexicons@3.0.2)
+      '@atcute/bluesky-richtext-segmenter': 3.0.3
+      '@atcute/client': 6.0.0(@atcute/lexicons@3.0.2)(typescript@5.9.3)
+      '@atcute/lexicons': 3.0.2
+    transitivePeerDependencies:
+      - typescript
 
   '@astrojs/cloudflare@15.0.1(@types/node@25.9.13)(astro@7.5.4(@types/node@25.9.13)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(workerd@1.20261217.1)(yaml@2.9.1)':
     dependencies:
@@ -5350,6 +5384,17 @@ snapshots:
     dependencies:
       '@atcute/lexicons': 2.1.1
 
+  '@atcute/atproto@5.0.1(@atcute/lexicons@3.0.2)':
+    dependencies:
+      '@atcute/lexicons': 3.0.2
+
+  '@atcute/bluesky-richtext-segmenter@3.0.3': {}
+
+  '@atcute/bluesky@5.0.4(@atcute/lexicons@3.0.2)':
+    dependencies:
+      '@atcute/atproto': 5.0.1(@atcute/lexicons@3.0.2)
+      '@atcute/lexicons': 3.0.2
+
   '@atcute/car@6.1.1(@atcute/cbor@2.3.8(@atcute/cid@2.5.0))(@atcute/cid@2.5.0)':
     dependencies:
       '@atcute/cbor': 2.3.8(@atcute/cid@2.5.0)
@@ -5375,6 +5420,13 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
+  '@atcute/client@6.0.0(@atcute/lexicons@3.0.2)(typescript@5.9.3)':
+    dependencies:
+      '@atcute/identity': 3.0.2(@atcute/lexicons@3.0.2)(typescript@5.9.3)
+      '@atcute/lexicons': 3.0.2
+    transitivePeerDependencies:
+      - typescript
+
   '@atcute/crypto@2.4.4':
     dependencies:
       '@atcute/multibase': 1.2.5
@@ -5397,10 +5449,25 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
+  '@atcute/identity@3.0.2(@atcute/lexicons@3.0.2)(typescript@5.9.3)':
+    dependencies:
+      '@atcute/lexicons': 3.0.2
+      valibot: 1.6.0(typescript@5.9.3)
+    transitivePeerDependencies:
+      - typescript
+
   '@atcute/lexicons@2.1.1':
     dependencies:
       '@atcute/uint8array': 1.2.1
       '@atcute/util-text': 1.3.4
+      '@oomfware/eval': 0.1.0
+      '@standard-schema/spec': 1.1.0
+      esm-env: 1.2.2
+
+  '@atcute/lexicons@3.0.2':
+    dependencies:
+      '@atcute/uint8array': 1.2.2
+      '@atcute/util-text': 1.3.5
       '@oomfware/eval': 0.1.0
       '@standard-schema/spec': 1.1.0
       esm-env: 1.2.2
@@ -5428,6 +5495,8 @@ snapshots:
 
   '@atcute/uint8array@1.2.1': {}
 
+  '@atcute/uint8array@1.2.2': {}
+
   '@atcute/util-fetch@2.1.0(typescript@5.9.3)':
     dependencies:
       valibot: 1.5.0(typescript@5.9.3)
@@ -5438,18 +5507,11 @@ snapshots:
     dependencies:
       unicode-segmenter: 0.17.3
 
-  '@atcute/varint@2.0.2': {}
-
-  '@atproto/api@0.13.35':
+  '@atcute/util-text@1.3.5':
     dependencies:
-      '@atproto/common-web': 0.4.21
-      '@atproto/lexicon': 0.4.14
-      '@atproto/syntax': 0.3.4
-      '@atproto/xrpc': 0.6.12
-      await-lock: 2.2.2
-      multiformats: 9.9.0
-      tlds: 1.261.0
-      zod: 3.25.76
+      unicode-segmenter: 0.17.3
+
+  '@atcute/varint@2.0.2': {}
 
   '@atproto/api@0.18.21':
     dependencies:
@@ -5481,14 +5543,6 @@ snapshots:
       '@atproto/lex-data': 0.0.15
       tslib: 2.9.1
 
-  '@atproto/lexicon@0.4.14':
-    dependencies:
-      '@atproto/common-web': 0.4.21
-      '@atproto/syntax': 0.4.3
-      iso-datestring-validator: 2.2.2
-      multiformats: 9.9.0
-      zod: 3.25.76
-
   '@atproto/lexicon@0.6.2':
     dependencies:
       '@atproto/common-web': 0.4.21
@@ -5497,8 +5551,6 @@ snapshots:
       multiformats: 9.9.0
       zod: 3.25.76
 
-  '@atproto/syntax@0.3.4': {}
-
   '@atproto/syntax@0.4.3':
     dependencies:
       tslib: 2.9.1
@@ -5506,11 +5558,6 @@ snapshots:
   '@atproto/syntax@0.5.4':
     dependencies:
       tslib: 2.9.1
-
-  '@atproto/xrpc@0.6.12':
-    dependencies:
-      '@atproto/lexicon': 0.4.14
-      zod: 3.25.76
 
   '@atproto/xrpc@0.7.7':
     dependencies:
@@ -9723,6 +9770,10 @@ snapshots:
   util-deprecate@1.0.2: {}
 
   valibot@1.5.0(typescript@5.9.3):
+    optionalDependencies:
+      typescript: 5.9.3
+
+  valibot@1.6.0(typescript@5.9.3):
     optionalDependencies:
       typescript: 5.9.3
 

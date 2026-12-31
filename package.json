@@ -20,7 +20,7 @@
     "lint:fix": "vp lint --fix"
   },
   "dependencies": {
-    "@astro-community/astro-embed-bluesky": "^0.1.6",
+    "@astro-community/astro-embed-bluesky": "^0.2.4",
     "@astrojs/cloudflare": "15.0.1",
     "@astrojs/react": "^6.0.6",
     "@astrojs/rss": "^4.0.20",
